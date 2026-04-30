@@ -10,7 +10,12 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Depends
+import fcntl as fcntl_lib
+import pty
+import struct
+import termios
+
+from fastapi import FastAPI, HTTPException, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
@@ -628,6 +633,108 @@ async def session_history(session_id: str, source: str = "claude", _auth=Depends
         return {"messages": _load_claude_history(path)}
     except Exception as e:
         return {"messages": [], "error": str(e)}
+
+
+# ── Terminal ──────────────────────────────────────────────────────────────────
+_terminal_sessions: dict = {}
+_MAX_SCROLLBACK = 64 * 1024
+
+async def _term_reader(session_id: str):
+    sess = _terminal_sessions.get(session_id)
+    if not sess:
+        return
+    loop = asyncio.get_running_loop()
+    fd = sess['master_fd']
+    while True:
+        fut = loop.create_future()
+        def _cb(fd=fd, f=fut):
+            loop.remove_reader(fd)
+            if not f.done(): f.set_result(None)
+        loop.add_reader(fd, _cb)
+        try:
+            await asyncio.wait_for(fut, timeout=30)
+        except asyncio.TimeoutError:
+            pass
+        if session_id not in _terminal_sessions:
+            break
+        try:
+            data = os.read(fd, 4096)
+        except OSError:
+            _terminal_sessions.pop(session_id, None)
+            break
+        sess['scrollback'] = (sess['scrollback'] + data)[-_MAX_SCROLLBACK:]
+        for w in sess['waiters']:
+            w.set()
+
+@app.websocket("/ws/terminal")
+async def terminal_ws(websocket: WebSocket):
+    await websocket.accept()
+    loop = asyncio.get_running_loop()
+    params = dict(websocket.query_params)
+    session_id = params.get('session_id', '')
+    sess = _terminal_sessions.get(session_id) if session_id else None
+    if not sess:
+        session_id = str(uuid.uuid4())
+        master_fd, slave_fd = pty.openpty()
+        fcntl_lib.ioctl(master_fd, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
+        home = os.path.expanduser('~')
+        shell = os.environ.get('SHELL', '/bin/bash')
+        env = {**os.environ, 'TERM': 'xterm-256color', 'HOME': home, 'SHELL': shell}
+        process = await asyncio.create_subprocess_exec(
+            shell, '--login',
+            stdin=slave_fd, stdout=slave_fd, stderr=slave_fd,
+            env=env, cwd=home,
+        )
+        os.close(slave_fd)
+        sess = {'master_fd': master_fd, 'process': process, 'scrollback': b'', 'waiters': []}
+        _terminal_sessions[session_id] = sess
+        asyncio.create_task(_term_reader(session_id))
+    await websocket.send_text(json.dumps({'type': 'session_id', 'session_id': session_id}))
+    if sess['scrollback']:
+        await websocket.send_bytes(sess['scrollback'])
+    master_fd = sess['master_fd']
+    waiter = asyncio.Event()
+    sess['waiters'].append(waiter)
+    async def stream_output():
+        sent = len(sess['scrollback'])
+        while True:
+            waiter.clear()
+            chunk = sess['scrollback'][sent:]
+            if chunk:
+                try: await websocket.send_bytes(chunk)
+                except Exception: break
+                sent += len(chunk)
+            if session_id not in _terminal_sessions:
+                break
+            try: await asyncio.wait_for(waiter.wait(), timeout=30)
+            except asyncio.TimeoutError: pass
+    async def write_input():
+        while True:
+            try:
+                msg = await websocket.receive()
+                if msg['type'] == 'websocket.disconnect':
+                    break
+                if msg.get('bytes'):
+                    os.write(master_fd, msg['bytes'])
+                elif msg.get('text'):
+                    try:
+                        ev = json.loads(msg['text'])
+                        if ev.get('type') == 'resize':
+                            cols = max(1, int(ev.get('cols', 80)))
+                            rows = max(1, int(ev.get('rows', 24)))
+                            fcntl_lib.ioctl(master_fd, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
+                    except (json.JSONDecodeError, ValueError):
+                        os.write(master_fd, msg['text'].encode())
+            except (WebSocketDisconnect, Exception):
+                break
+    out_task = asyncio.create_task(stream_output())
+    in_task = asyncio.create_task(write_input())
+    try:
+        await asyncio.wait([out_task, in_task], return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        out_task.cancel(); in_task.cancel()
+        try: sess['waiters'].remove(waiter)
+        except ValueError: pass
 
 
 if __name__ == "__main__":
