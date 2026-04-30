@@ -1,0 +1,25 @@
+services:
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    env_file: .env.agent
+    volumes:
+      - ${CLAUDE_CONFIG_DIR:-~/.config/claude}:/root/.config/claude:ro
+      - ${WORKDIR:-~/nexus-work}:/workdir
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --save ""
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5

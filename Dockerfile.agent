@@ -1,0 +1,27 @@
+FROM python:3.11-slim
+
+# Install Node.js (required for Claude CLI)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl ca-certificates \
+    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# Install Claude CLI
+RUN npm install -g @anthropic-ai/claude-code
+
+WORKDIR /app
+
+COPY requirements-agent.txt .
+RUN pip install --no-cache-dir -r requirements-agent.txt
+
+COPY agent.py .
+
+ENV AGENT_PORT=8001
+ENV REDIS_URL=redis://redis:6379
+ENV DEFAULT_WORKDIR=/workdir
+ENV CLAUDE_BIN=/usr/local/bin/claude
+
+EXPOSE 8001
+
+CMD ["python", "agent.py"]

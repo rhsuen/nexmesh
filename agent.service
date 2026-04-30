@@ -1,0 +1,17 @@
+[Unit]
+Description=Nexus Agent
+After=network.target
+
+[Service]
+Type=simple
+User=%i
+WorkingDirectory=/home/%i/nexus-agent
+ExecStart=/home/%i/nexus-agent/.venv/bin/python agent.py
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+EnvironmentFile=/home/%i/nexus-agent/.env
+
+[Install]
+WantedBy=multi-user.target

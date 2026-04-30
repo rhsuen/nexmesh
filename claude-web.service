@@ -1,0 +1,14 @@
+[Unit]
+Description=Claude Code Web UI
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 /home/youruser/claude-web/main.py
+WorkingDirectory=/home/youruser/claude-web
+Restart=always
+RestartSec=5
+Environment=HOME=/home/youruser
+Environment=PATH=/home/youruser/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,2221 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon.svg">
+<meta name="theme-color" content="#161b22">
+<title>Nexus</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@9/marked.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5/css/xterm.css">
+<script src="https://cdn.jsdelivr.net/npm/xterm@5/lib/xterm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8/lib/xterm-addon-fit.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --border: #21262d;
+    --border2: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --faint: #484f58;
+    --accent: #58a6ff;
+    --green: #238636;
+    --green2: #2ea043;
+    --orange: #f0883e;
+    --red: #f85149;
+  }
+
+  html, body { height: 100%; height: 100dvh; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, 'Segoe UI', system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── Sidebar ── */
+  #sidebar-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,.5); z-index: 10;
+  }
+  #sidebar-overlay.open { display: block; }
+  #sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0; width: 280px;
+    background: var(--surface); border-right: 1px solid var(--border);
+    z-index: 11; display: flex; flex-direction: column;
+    transform: translateX(-100%); transition: transform .25s ease;
+  }
+  #sidebar.open { transform: translateX(0); }
+  #sidebar-header {
+    padding: 14px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+  }
+  #sidebar-header h2 { font-size: 14px; font-weight: 600; }
+  #sidebar-close {
+    background: none; border: none; color: var(--muted);
+    font-size: 20px; cursor: pointer; padding: 4px 6px; line-height: 1;
+  }
+  #sidebar-close:hover { color: var(--text); }
+  #sidebar-new-btn {
+    margin: 10px 10px 4px; padding: 9px; background: var(--green);
+    color: #fff; border: none; border-radius: 8px; cursor: pointer;
+    font-size: 13px; font-weight: 600; flex-shrink: 0;
+  }
+  #sidebar-new-btn:hover { background: var(--green2); }
+  #session-list {
+    flex: 1; overflow-y: auto; padding: 4px 8px 8px;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .session-item {
+    padding: 9px 10px; border-radius: 8px; cursor: pointer;
+    border: 1px solid transparent; display: flex; align-items: flex-start;
+    gap: 6px; transition: background .15s;
+  }
+  .session-item:hover { background: var(--bg); }
+  .session-item.active { background: var(--bg); border-color: var(--accent); }
+  .session-item-info { flex: 1; min-width: 0; }
+  .session-item-title { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .session-item-date { font-size: 11px; color: var(--faint); margin-top: 2px; }
+  .session-delete {
+    background: none; border: none; color: var(--faint);
+    cursor: pointer; font-size: 14px; padding: 2px 4px;
+    line-height: 1; flex-shrink: 0; border-radius: 4px;
+    opacity: 0; transition: opacity .15s, color .15s;
+  }
+  .session-item:hover .session-delete { opacity: 1; }
+  .session-delete:hover { color: var(--red); }
+
+  /* ── Import sections (Apple-style grouped) ── */
+  .import-section-wrap {
+    border-top: 1px solid var(--border); flex-shrink: 0;
+  }
+  .import-section-header {
+    min-height: 44px; padding: 0 14px;
+    font-size: 12px; font-weight: 500; letter-spacing: .2px;
+    color: var(--muted);
+    cursor: pointer; display: flex; align-items: center; gap: 8px;
+    user-select: none; transition: opacity .15s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .import-section-header:active { opacity: .6; }
+  .import-section-header .section-icon { font-size: 14px; opacity: .7; }
+  .import-section-header .section-label { flex: 1; }
+  .import-section-header .chevron {
+    font-size: 10px; color: var(--faint);
+    transition: transform .25s cubic-bezier(.4,0,.2,1);
+  }
+  .import-section-header.open .chevron { transform: rotate(90deg); }
+
+  .import-section-body {
+    overflow: hidden;
+    max-height: 0;
+    transition: max-height .3s cubic-bezier(.4,0,.2,1);
+  }
+  .import-section-body.open { max-height: 260px; }
+  .import-section-inner {
+    overflow-y: auto; max-height: 260px;
+    display: flex; flex-direction: column; gap: 1px;
+    padding: 0 10px 10px;
+  }
+
+  .import-item {
+    min-height: 52px; padding: 10px 12px;
+    border-radius: 10px; cursor: pointer;
+    background: rgba(255,255,255,.04);
+    display: flex; flex-direction: column; justify-content: center;
+    transition: background .15s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .import-item:active { background: rgba(255,255,255,.08); }
+  .import-item.imported { opacity: .55; }
+  .import-item-title {
+    font-size: 13px; font-weight: 400; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    line-height: 1.3;
+  }
+  .import-item-meta {
+    font-size: 11px; color: var(--faint); margin-top: 3px;
+    display: flex; align-items: center; gap: 4px;
+  }
+  .import-item-meta .dot { opacity: .4; }
+
+  #import-section { border-top: 1px solid var(--border); flex-shrink: 0; }
+  #import-header {
+    min-height: 44px; padding: 0 14px;
+    font-size: 12px; font-weight: 500; letter-spacing: .2px;
+    color: var(--muted);
+    cursor: pointer; display: flex; align-items: center; gap: 8px;
+    user-select: none; transition: opacity .15s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #import-header:active { opacity: .6; }
+  #import-header .section-icon { font-size: 14px; opacity: .7; }
+  #import-header .section-label { flex: 1; }
+  #import-header .chevron {
+    font-size: 10px; color: var(--faint);
+    transition: transform .25s cubic-bezier(.4,0,.2,1);
+  }
+  #import-header.open .chevron { transform: rotate(90deg); }
+  #import-list {
+    overflow: hidden; max-height: 0;
+    transition: max-height .3s cubic-bezier(.4,0,.2,1);
+  }
+  #import-list.open { max-height: 260px; }
+  #import-list-inner {
+    overflow-y: auto; max-height: 260px;
+    display: flex; flex-direction: column; gap: 1px;
+    padding: 0 10px 10px;
+  }
+
+  .remote-node-section { border-top: 1px solid var(--border); flex-shrink: 0; }
+  .remote-node-header {
+    min-height: 44px; padding: 0 14px;
+    font-size: 12px; font-weight: 500; letter-spacing: .2px;
+    color: var(--muted);
+    cursor: pointer; display: flex; align-items: center; gap: 8px;
+    user-select: none; transition: opacity .15s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .remote-node-header:active { opacity: .6; }
+  .remote-node-header .section-icon { font-size: 14px; opacity: .7; }
+  .remote-node-header .section-label { flex: 1; }
+  .remote-node-header .chevron {
+    font-size: 10px; color: var(--faint);
+    transition: transform .25s cubic-bezier(.4,0,.2,1);
+  }
+  .remote-node-header.open .chevron { transform: rotate(90deg); }
+  .remote-node-list {
+    overflow: hidden; max-height: 0;
+    transition: max-height .3s cubic-bezier(.4,0,.2,1);
+  }
+  .remote-node-list.open { max-height: 260px; }
+  .remote-node-list-inner {
+    overflow-y: auto; max-height: 260px;
+    display: flex; flex-direction: column; gap: 1px;
+    padding: 0 10px 10px;
+  }
+
+  /* ── Header ── */
+  header {
+    padding: 10px 16px; border-bottom: 1px solid var(--border);
+    background: var(--surface); display: flex; align-items: center;
+    gap: 10px; flex-shrink: 0; min-height: 48px;
+  }
+  #sidebar-btn {
+    background: none; border: none; color: var(--muted);
+    font-size: 18px; cursor: pointer; padding: 4px 6px;
+    border-radius: 6px; flex-shrink: 0; line-height: 1;
+  }
+  #sidebar-btn:hover { background: var(--border2); color: var(--text); }
+  header h1 { font-size: 15px; font-weight: 700; color: var(--orange); }
+  #status {
+    margin-left: auto; font-size: 12px; color: var(--muted);
+    display: flex; align-items: center; gap: 5px;
+  }
+  #status::before {
+    content: ''; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--faint); flex-shrink: 0;
+  }
+  #status.running { color: #3fb950; }
+  #status.running::before { background: #3fb950; animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ── Workdir bar ── */
+  #workdir-bar {
+    padding: 6px 12px; background: var(--surface);
+    border-bottom: 1px solid var(--border); display: none;
+    align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  #workdir-bar.visible { display: flex; }
+  #workdir-bar label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  #workdir {
+    flex: 1; background: var(--bg); border: 1px solid var(--border2);
+    border-radius: 6px; padding: 5px 8px; color: var(--text);
+    font-size: 12px; font-family: monospace; min-width: 0;
+  }
+  #workdir:focus { outline: none; border-color: var(--accent); }
+  #workdir[readonly] { cursor: default; color: var(--muted); }
+
+  /* ── Messages ── */
+  #messages {
+    flex: 1; overflow-y: auto; padding: 16px 12px;
+    display: flex; flex-direction: column; gap: 12px;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
+  .msg { max-width: 88%; }
+  .msg.user { align-self: flex-end; }
+  .msg.assistant { align-self: flex-start; max-width: 96%; }
+  .msg-bubble {
+    padding: 9px 13px; border-radius: 16px; font-size: 14px;
+    line-height: 1.6; word-break: break-word;
+  }
+  .user .msg-bubble {
+    background: #1f6feb; color: #fff;
+    border-bottom-right-radius: 4px; white-space: pre-wrap;
+  }
+  .assistant .msg-bubble {
+    background: var(--surface); border: 1px solid var(--border2);
+    border-bottom-left-radius: 4px;
+  }
+  .text-content { white-space: pre-wrap; }
+  .text-content.md { white-space: normal; }
+
+  /* ── Markdown ── */
+  .md p { margin: 0.3em 0; }
+  .md p:first-child { margin-top: 0; }
+  .md p:last-child { margin-bottom: 0; }
+  .md h1, .md h2, .md h3, .md h4 { font-weight: 700; margin: 0.6em 0 0.2em; line-height: 1.3; }
+  .md h1 { font-size: 1.2em; }
+  .md h2 { font-size: 1.1em; }
+  .md h3, .md h4 { font-size: 1em; }
+  .md code { background: var(--bg); border: 1px solid var(--border2); padding: 1px 5px; border-radius: 4px; font-family: monospace; font-size: 12px; }
+  .md pre { background: var(--bg); border: 1px solid var(--border2); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 6px 0; }
+  .md pre code { background: none; border: none; padding: 0; font-size: 12px; }
+  .md ul, .md ol { padding-left: 18px; margin: 4px 0; }
+  .md li { margin: 2px 0; }
+  .md blockquote { border-left: 3px solid var(--border2); padding-left: 10px; color: var(--muted); margin: 4px 0; }
+  .md a { color: var(--accent); text-decoration: none; }
+  .md a:hover { text-decoration: underline; }
+  .md table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 13px; }
+  .md th, .md td { border: 1px solid var(--border2); padding: 5px 8px; text-align: left; }
+  .md th { background: var(--bg); font-weight: 600; }
+  .md hr { border: none; border-top: 1px solid var(--border2); margin: 8px 0; }
+  .md strong { font-weight: 700; }
+  .md em { font-style: italic; }
+
+  /* ── Thinking dots ── */
+  .thinking-dots { display: flex; align-items: center; gap: 5px; padding: 4px 2px; }
+  .thinking-dots span {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--muted); display: inline-block;
+    animation: thinking-bounce 1.2s ease-in-out infinite;
+  }
+  .thinking-dots span:nth-child(2) { animation-delay: .2s; }
+  .thinking-dots span:nth-child(3) { animation-delay: .4s; }
+  @keyframes thinking-bounce {
+    0%, 60%, 100% { transform: translateY(0); opacity: .4; }
+    30% { transform: translateY(-6px); opacity: 1; }
+  }
+
+  /* ── Copy button ── */
+  .msg-actions { display: flex; justify-content: flex-end; margin-top: 4px; }
+  .copy-btn {
+    background: none; border: 1px solid var(--border2); color: var(--muted);
+    font-size: 11px; padding: 3px 10px; border-radius: 6px; cursor: pointer;
+    transition: color .15s, border-color .15s;
+  }
+  .copy-btn:hover { color: var(--text); border-color: var(--accent); }
+  .copy-btn.copied { color: #3fb950; border-color: #3fb950; }
+
+  /* ── Tool blocks ── */
+  .tool-block {
+    background: var(--bg); border: 1px solid var(--border2);
+    border-radius: 8px; margin-top: 6px; overflow: hidden;
+    font-size: 12px; font-family: monospace;
+  }
+  .tool-header {
+    padding: 7px 10px; display: flex; align-items: center; gap: 6px;
+    cursor: pointer; user-select: none; color: var(--orange); font-weight: 600;
+  }
+  .tool-header .chevron { margin-left: auto; font-size: 10px; transition: transform .2s; }
+  .tool-body { padding: 0 10px 8px; color: var(--muted); white-space: pre-wrap; max-height: 200px; overflow-y: auto; display: none; }
+  .tool-block.open .tool-body { display: block; }
+  .tool-block.open .chevron { transform: rotate(180deg); }
+
+  .result-block {
+    background: #0f2d1a; border: 1px solid var(--green2);
+    border-radius: 8px; padding: 8px 12px; font-size: 12px;
+    margin-top: 6px; color: #3fb950;
+  }
+  .error-block {
+    background: #2d1217; border: 1px solid var(--red);
+    border-radius: 8px; padding: 8px 12px; font-size: 13px;
+    color: var(--red); margin-top: 6px;
+  }
+
+  /* ── Input area ── */
+  #input-area {
+    padding: 10px 12px;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border); background: var(--surface);
+    display: flex; gap: 8px; align-items: flex-end; flex-shrink: 0;
+  }
+  #prompt {
+    flex: 1; background: var(--bg); border: 1px solid var(--border2);
+    border-radius: 20px; padding: 10px 16px; color: var(--text);
+    font-size: 15px; resize: none; min-height: 42px; max-height: 160px;
+    line-height: 1.4; font-family: inherit;
+  }
+  #prompt:focus { outline: none; border-color: var(--accent); }
+  #prompt::placeholder { color: var(--faint); }
+  .btn {
+    border: none; border-radius: 50%; width: 42px; height: 42px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0; font-size: 18px; transition: background .15s;
+  }
+  #send-btn { background: var(--green); color: #fff; }
+  #send-btn:hover { background: var(--green2); }
+  #send-btn.stop { background: var(--red); font-size: 14px; }
+  #send-btn.stop:hover { background: #da3633; }
+  #new-btn { background: var(--border2); color: var(--muted); font-size: 14px; }
+  #new-btn:hover { background: var(--border); color: var(--text); }
+
+  @media (min-width: 640px) {
+    #messages { padding: 20px; }
+    .msg { max-width: 80%; }
+    #input-area { padding: 14px 20px; }
+  }
+  @media (min-width: 1024px) {
+    body { max-width: 860px; margin: 0 auto; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+  }
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  /* ── Workdir chip ── */
+  #workdir-chip {
+    background: rgba(255,255,255,.06); border: 1px solid var(--border2);
+    color: var(--muted); font-size: 11px; cursor: pointer;
+    padding: 4px 10px; border-radius: 12px; flex-shrink: 0;
+    font-family: monospace; max-width: 130px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+    transition: background .15s; line-height: 1.4;
+  }
+  #workdir-chip:hover { background: var(--border2); color: var(--text); }
+  #workdir-chip:active { opacity: .7; }
+
+  /* ── Terminal ── */
+
+  #terminal-panel {
+    position: fixed; inset: 0;
+    background: var(--bg);
+    display: flex; flex-direction: column;
+    z-index: 20; transform: translateY(100%);
+    transition: transform .25s ease;
+  }
+  #terminal-panel.open { transform: translateY(0); }
+  #terminal-header-bar {
+    padding: 7px 12px; background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center;
+    justify-content: space-between; flex-shrink: 0;
+  }
+  #terminal-header-bar span { font-size: 13px; font-weight: 600; color: var(--muted); }
+  #terminal-close {
+    background: none; border: none; color: var(--muted);
+    font-size: 16px; cursor: pointer; padding: 2px 6px; line-height: 1;
+  }
+  #terminal-close:hover { color: var(--text); }
+  #terminal-container {
+    flex: 1; overflow: hidden; padding: 4px 8px;
+    background: var(--bg);
+  }
+  #terminal-container .xterm { height: 100%; }
+  #terminal-container .xterm-screen { height: 100%; }
+
+  /* ── File browser ── */
+  /* ── Sidebar tools section ── */
+  #tools-section {
+    border-top: 1px solid var(--border); flex-shrink: 0; padding: 6px 8px;
+  }
+  .sidebar-tool-btn {
+    width: 100%; min-height: 44px; padding: 0 12px;
+    background: none; border: none; color: var(--text);
+    cursor: pointer; display: flex; align-items: center; gap: 10px;
+    border-radius: 10px; font-size: 14px; text-align: left;
+    -webkit-tap-highlight-color: transparent;
+    transition: background .15s;
+  }
+  .sidebar-tool-btn:hover { background: rgba(255,255,255,.06); }
+  .sidebar-tool-btn:active { background: rgba(255,255,255,.1); }
+  .sidebar-tool-btn .tool-icon { font-size: 16px; opacity: .8; }
+  .sidebar-tool-btn .tool-label { flex: 1; }
+  .sidebar-tool-btn .tool-arrow { color: var(--faint); font-size: 18px; line-height: 1; }
+  .sidebar-tool-btn.active { color: var(--accent); }
+
+  #files-panel {
+    position: fixed; inset: 0;
+    background: var(--surface);
+    display: flex; flex-direction: column;
+    z-index: 20; transform: translateX(100%);
+    transition: transform .25s ease;
+  }
+  #files-panel.open { transform: translateX(0); }
+
+  #files-header {
+    padding: 10px 12px; background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  #files-header span { font-size: 13px; font-weight: 600; color: var(--muted); flex: 1; }
+  #files-close {
+    background: none; border: none; color: var(--muted);
+    font-size: 16px; cursor: pointer; padding: 2px 6px; line-height: 1;
+  }
+  #files-close:hover { color: var(--text); }
+
+  #files-path {
+    padding: 6px 12px; font-size: 11px; font-family: monospace;
+    color: var(--faint); background: var(--bg);
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+    display: flex; align-items: center; gap: 6px; overflow: hidden;
+  }
+  #files-path-back {
+    background: none; border: none; color: var(--accent);
+    cursor: pointer; font-size: 14px; padding: 0; flex-shrink: 0;
+  }
+  #files-path-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  #files-show-hidden {
+    padding: 4px 12px; font-size: 11px; color: var(--faint);
+    background: var(--bg); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 6px; flex-shrink: 0; cursor: pointer;
+    user-select: none;
+  }
+  #files-show-hidden:hover { color: var(--muted); }
+
+  #files-list {
+    flex: 1; overflow-y: auto;
+    display: flex; flex-direction: column;
+  }
+  .file-entry {
+    padding: 8px 12px; display: flex; align-items: center;
+    gap: 8px; cursor: pointer; border-bottom: 1px solid var(--border);
+    transition: background .1s;
+  }
+  .file-entry:hover { background: var(--bg); }
+  .file-icon { font-size: 14px; flex-shrink: 0; width: 18px; text-align: center; }
+  .file-info { flex: 1; min-width: 0; }
+  .file-name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-name.hidden { color: var(--faint); }
+  .file-meta { font-size: 11px; color: var(--faint); margin-top: 1px; }
+
+  #files-preview {
+    position: absolute; inset: 0; background: var(--surface);
+    display: flex; flex-direction: column; transform: translateX(100%);
+    transition: transform .2s ease;
+  }
+  #files-preview.open { transform: translateX(0); }
+  #files-preview-header {
+    padding: 8px 12px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  #files-preview-back {
+    background: none; border: none; color: var(--accent);
+    cursor: pointer; font-size: 14px; padding: 0; flex-shrink: 0;
+  }
+  #files-preview-name { font-size: 13px; font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #files-preview-content {
+    flex: 1; overflow: auto; padding: 12px;
+    font-family: monospace; font-size: 12px; line-height: 1.5;
+    white-space: pre; color: var(--text); background: var(--bg);
+  }
+
+  /* ── Workdir picker modal ── */
+  #wd-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,.6); z-index: 50;
+    align-items: center; justify-content: center;
+    padding: 20px;
+  }
+  #wd-overlay.open { display: flex; }
+  #wd-modal {
+    background: var(--surface); border: 1px solid var(--border2);
+    border-radius: 14px; width: 100%; max-width: 420px;
+    max-height: 80vh; display: flex; flex-direction: column;
+    overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,.5);
+  }
+  #wd-header {
+    padding: 14px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+  }
+  #wd-header h3 { font-size: 14px; font-weight: 600; }
+  #wd-header button { background: none; border: none; color: var(--muted); font-size: 18px; cursor: pointer; padding: 2px 6px; line-height: 1; }
+  #wd-header button:hover { color: var(--text); }
+  #wd-path {
+    padding: 8px 12px; background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+  }
+  #wd-path-back {
+    background: none; border: none; color: var(--accent);
+    cursor: pointer; font-size: 16px; padding: 2px 4px; flex-shrink: 0; line-height: 1;
+  }
+  #wd-path-back:disabled { color: var(--faint); cursor: default; }
+  #wd-path-text {
+    flex: 1; font-size: 11px; font-family: monospace;
+    color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #wd-list {
+    flex: 1; overflow-y: auto;
+  }
+  .wd-dir-entry {
+    padding: 10px 14px; display: flex; align-items: center; gap: 10px;
+    cursor: pointer; border-bottom: 1px solid var(--border); transition: background .1s;
+  }
+  .wd-dir-entry:hover { background: var(--bg); }
+  .wd-dir-entry span { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wd-dir-entry .wd-dir-hidden { color: var(--faint); }
+  #wd-footer {
+    padding: 10px 12px; border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0; background: var(--surface);
+  }
+  #wd-mkdir-btn {
+    background: none; border: 1px solid var(--border2); color: var(--muted);
+    border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 12px;
+    white-space: nowrap;
+  }
+  #wd-mkdir-btn:hover { color: var(--text); border-color: var(--accent); }
+  #wd-cancel-btn {
+    background: none; border: 1px solid var(--border2); color: var(--muted);
+    border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: 13px;
+  }
+  #wd-cancel-btn:hover { color: var(--text); }
+  #wd-confirm-btn {
+    flex: 1; background: var(--green); color: #fff; border: none;
+    border-radius: 8px; padding: 8px 14px; cursor: pointer;
+    font-size: 13px; font-weight: 600;
+  }
+  #wd-confirm-btn:hover { background: var(--green2); }
+  #wd-mkdir-input-wrap {
+    display: none; padding: 8px 12px; border-top: 1px solid var(--border);
+    gap: 8px; align-items: center; background: var(--bg); flex-shrink: 0;
+  }
+  #wd-mkdir-input-wrap.open { display: flex; }
+  #wd-mkdir-input {
+    flex: 1; background: var(--surface); border: 1px solid var(--border2);
+    border-radius: 6px; padding: 6px 10px; color: var(--text); font-size: 13px;
+  }
+  #wd-mkdir-input:focus { outline: none; border-color: var(--accent); }
+  #wd-mkdir-ok {
+    background: var(--accent); color: #0d1117; border: none;
+    border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 13px; font-weight: 600;
+  }
+
+  /* ── Node selection modal ── */
+  #node-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,.6); z-index: 50;
+    align-items: center; justify-content: center; padding: 20px;
+  }
+  #node-overlay.open { display: flex; }
+  #node-modal {
+    background: var(--surface); border: 1px solid var(--border2);
+    border-radius: 14px; width: 100%; max-width: 380px;
+    box-shadow: 0 8px 32px rgba(0,0,0,.5); overflow: hidden;
+  }
+  #node-modal-header {
+    padding: 14px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  #node-modal-header h3 { font-size: 14px; font-weight: 600; }
+  #node-modal-header button { background: none; border: none; color: var(--muted); font-size: 18px; cursor: pointer; padding: 2px 6px; line-height: 1; }
+  #node-modal-header button:hover { color: var(--text); }
+  #node-list { max-height: 320px; overflow-y: auto; }
+  .node-item {
+    padding: 12px 16px; display: flex; align-items: center; gap: 12px;
+    cursor: pointer; border-bottom: 1px solid var(--border); transition: background .1s;
+  }
+  .node-item:hover:not(.node-offline) { background: var(--bg); }
+  .node-item.node-offline { opacity: .45; cursor: not-allowed; }
+  .node-dot {
+    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+    background: var(--green);
+  }
+  .node-dot.offline { background: var(--muted); }
+  .node-item-info { flex: 1; min-width: 0; }
+  .node-item-name { font-size: 13px; font-weight: 600; }
+  .node-item-url { font-size: 11px; color: var(--faint); font-family: monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #node-modal-footer {
+    padding: 10px 12px; border-top: 1px solid var(--border);
+    display: flex; justify-content: flex-end;
+  }
+  #node-cancel-btn {
+    background: none; border: 1px solid var(--border2); color: var(--muted);
+    border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: 13px;
+  }
+  #node-cancel-btn:hover { color: var(--text); }
+
+  /* ── Node badge on session list ── */
+  .node-badge {
+    font-size: 10px; padding: 1px 6px; border-radius: 10px;
+    background: var(--border2); color: var(--muted); white-space: nowrap;
+    font-weight: 500; line-height: 16px;
+  }
+  .node-badge.remote { background: #1a3a5c; color: #58a6ff; }
+</style>
+</head>
+<body>
+
+<div id="node-overlay">
+  <div id="node-modal">
+    <div id="node-modal-header">
+      <h3>選擇執行節點</h3>
+      <button id="node-close-btn">✕</button>
+    </div>
+    <div id="node-list"></div>
+    <div id="node-modal-footer">
+      <button id="node-cancel-btn">取消</button>
+    </div>
+  </div>
+</div>
+
+<div id="wd-overlay">
+  <div id="wd-modal">
+    <div id="wd-header">
+      <h3>選擇工作目錄</h3>
+      <button id="wd-close-btn">✕</button>
+    </div>
+    <div id="wd-path">
+      <button id="wd-path-back">‹</button>
+      <span id="wd-path-text">/home/youruser</span>
+    </div>
+    <div id="wd-list"></div>
+    <div id="wd-mkdir-input-wrap">
+      <input id="wd-mkdir-input" placeholder="新資料夾名稱" spellcheck="false">
+      <button id="wd-mkdir-ok">建立</button>
+    </div>
+    <div id="wd-footer">
+      <button id="wd-mkdir-btn">＋ 新增資料夾</button>
+      <button id="wd-cancel-btn">取消</button>
+      <button id="wd-confirm-btn">選擇此目錄</button>
+    </div>
+  </div>
+</div>
+
+<div id="sidebar-overlay"></div>
+<div id="sidebar">
+  <div id="sidebar-header">
+    <h2>對話列表</h2>
+    <button id="sidebar-close">✕</button>
+  </div>
+  <button id="sidebar-new-btn">＋ 新對話</button>
+  <div id="session-list"></div>
+  <div id="import-section">
+    <div id="import-header">
+      <span class="section-icon">🖥</span>
+      <span class="section-label">本機 Sessions</span>
+      <span class="chevron">▶</span>
+    </div>
+    <div id="import-list">
+      <div id="import-list-inner"></div>
+    </div>
+  </div>
+  <div id="remote-sessions-section"></div>
+  <div id="tools-section">
+    <button id="sidebar-terminal-btn" class="sidebar-tool-btn">
+      <span class="tool-icon">⌨</span>
+      <span class="tool-label">終端機</span>
+      <span class="tool-arrow">›</span>
+    </button>
+    <button id="sidebar-files-btn" class="sidebar-tool-btn">
+      <span class="tool-icon">📁</span>
+      <span class="tool-label">檔案瀏覽器</span>
+      <span class="tool-arrow">›</span>
+    </button>
+  </div>
+</div>
+
+<header>
+  <button id="sidebar-btn">☰</button>
+  <h1>Nexus</h1>
+  <button id="workdir-chip" title="更改目錄">~</button>
+  <span id="status">待機中</span>
+</header>
+
+<div id="workdir-bar">
+  <label>目錄</label>
+  <input id="workdir" type="text" value="/home/youruser" readonly spellcheck="false" autocomplete="off">
+</div>
+
+<div id="terminal-panel">
+  <div id="terminal-header-bar">
+    <span>⌨ 終端機</span>
+    <button id="terminal-close">✕</button>
+  </div>
+  <div id="terminal-container"></div>
+</div>
+
+<div id="files-panel">
+  <div id="files-header">
+    <span>📁 檔案瀏覽器</span>
+    <button id="files-close">✕</button>
+  </div>
+  <div id="files-path">
+    <button id="files-path-back">‹</button>
+    <span id="files-path-text">/home/youruser</span>
+  </div>
+  <div id="files-show-hidden">
+    <input type="checkbox" id="files-hidden-chk"> 顯示隱藏檔案
+  </div>
+  <div id="files-list"></div>
+  <div id="files-preview">
+    <div id="files-preview-header">
+      <button id="files-preview-back">‹ 返回</button>
+      <span id="files-preview-name"></span>
+    </div>
+    <pre id="files-preview-content"></pre>
+  </div>
+</div>
+
+<div id="messages"></div>
+
+<div id="input-area">
+  <textarea id="prompt" placeholder="輸入任務..." rows="1"></textarea>
+  <button class="btn" id="new-btn" title="新對話">↺</button>
+  <button class="btn" id="send-btn" title="送出">▶</button>
+</div>
+
+<script>
+const EMPTY_HTML = '<div style="text-align:center;color:var(--faint);font-size:12px;padding:30px 0">輸入任務開始對話</div>';
+
+const messagesEl    = document.getElementById("messages");
+const promptEl      = document.getElementById("prompt");
+const sendBtn       = document.getElementById("send-btn");
+const statusEl      = document.getElementById("status");
+const workdirEl     = document.getElementById("workdir");
+const sessionListEl = document.getElementById("session-list");
+
+let sessions = [];
+let currentLocalId = null;
+let sessionId = "";
+let pageHiding = false;
+
+// ── Per-session runtime state (supports concurrent sessions) ──
+const sessState = new Map();
+// sessState[localId] = { running, abortCtrl, procId, streamId, userStopped }
+
+function getSS(id) {
+  if (!sessState.has(id)) {
+    sessState.set(id, { running: false, abortCtrl: null, procId: null, streamId: 0, userStopped: false });
+  }
+  return sessState.get(id);
+}
+
+// Shortcuts for current session (read-only convenience)
+function running()     { return getSS(currentLocalId).running; }
+function abortCtrl()   { return getSS(currentLocalId).abortCtrl; }
+
+// ── Storage ──
+function loadSessions() {
+  try { sessions = JSON.parse(localStorage.getItem('claude_sessions') || '[]'); }
+  catch { sessions = []; }
+}
+let _saveTimer = null;
+function saveSessions(immediate = false) {
+  const doSave = () => {
+    try { localStorage.setItem('claude_sessions', JSON.stringify(sessions)); } catch {}
+  };
+  clearTimeout(_saveTimer);
+  if (immediate) { doSave(); } else { _saveTimer = setTimeout(doSave, 800); }
+}
+function getCurrentSession() {
+  return sessions.find(s => s.id === currentLocalId);
+}
+function saveSessionMessages(localId, touchTime) {
+  const sess = sessions.find(s => s.id === localId);
+  if (!sess) return;
+  if (localId === currentLocalId) {
+    const clone = messagesEl.cloneNode(true);
+    clone.querySelectorAll('.thinking-dots').forEach(el => el.remove());
+    sess.messagesHtml = clone.innerHTML;
+  }
+  if (touchTime) sess.updatedAt = Date.now();
+  saveSessions(!!touchTime);
+}
+function saveCurrentMessages() { saveSessionMessages(currentLocalId, false); }
+
+// ── Sidebar ──
+function openSidebar() {
+  document.getElementById('sidebar').classList.add('open');
+  document.getElementById('sidebar-overlay').classList.add('open');
+  loadRemoteSessions();
+}
+
+document.getElementById('import-header').addEventListener('click', () => {
+  const header = document.getElementById('import-header');
+  const list = document.getElementById('import-list');
+  const opening = !header.classList.contains('open');
+  header.classList.toggle('open');
+  list.classList.toggle('open');
+  if (opening) loadImportSessions();
+});
+
+async function loadImportSessions() {
+  const inner = document.getElementById('import-list-inner');
+  inner.innerHTML = '<div style="padding:10px 2px;font-size:12px;color:var(--faint);text-align:center">載入中…</div>';
+  try {
+    const res = await fetch('/api/sessions');
+    const data = await res.json();
+    const existing = new Set(sessions.map(s => s.claudeSessionId).filter(Boolean));
+    const newOnes = (data.sessions || []).filter(s => !existing.has(s.session_id));
+    if (newOnes.length === 0) {
+      inner.innerHTML = '<div style="padding:10px 2px;font-size:12px;color:var(--faint);text-align:center">無新 session</div>';
+      return;
+    }
+    inner.innerHTML = '';
+    const now = new Date();
+    for (const s of newOnes) {
+      inner.appendChild(_makeImportItem(s, now, () => importSession(s)));
+    }
+  } catch(e) {
+    inner.innerHTML = '<div style="padding:10px 2px;font-size:12px;color:var(--red);text-align:center">載入失敗</div>';
+  }
+}
+
+async function importSession(s) {
+  if (running()) return;
+  saveCurrentMessages();
+  const sess = createSessionObj();
+  sess.claudeSessionId = s.session_id;
+  sess.title = s.last_prompt.slice(0, 40) || 'Imported';
+  sessions.unshift(sess);
+  saveSessions(true);
+  currentLocalId = sess.id;
+  sessionId = s.session_id;
+  messagesEl.innerHTML = '<div style="text-align:center;color:var(--faint);font-size:12px;padding:30px 0">載入對話歷史中...</div>';
+  renderSessionList();
+  closeSidebar();
+
+  try {
+    const res = await fetch(`/api/session/history?session_id=${encodeURIComponent(s.session_id)}`);
+    const data = await res.json();
+    messagesEl.innerHTML = '';
+    for (const msg of data.messages || []) {
+      if (msg.role === 'user') {
+        const d = document.createElement('div');
+        d.className = 'msg user';
+        d.innerHTML = `<div class="msg-bubble">${escHtml(msg.text)}</div>`;
+        messagesEl.appendChild(d);
+      } else if (msg.role === 'assistant') {
+        const bubble = createAssistantBubble();
+        let rawText = '';
+        for (const block of msg.blocks || []) {
+          if (block.type === 'text') {
+            rawText = block.text;
+            const textEl = document.createElement('div');
+            textEl.className = 'text-content';
+            if (typeof marked !== 'undefined') {
+              textEl.innerHTML = marked.parse(block.text);
+              textEl.classList.add('md');
+            } else {
+              textEl.textContent = block.text;
+            }
+            bubble.appendChild(textEl);
+          } else if (block.type === 'tool_use') {
+            const t = document.createElement('div');
+            t.className = 'tool-block';
+            t.innerHTML = `<div class="tool-header"><span>🔧 ${escHtml(block.name)}</span><span class="chevron">▼</span></div><div class="tool-body">${escHtml(JSON.stringify(block.input||{},null,2))}</div>`;
+            t.querySelector('.tool-header').addEventListener('click', () => t.classList.toggle('open'));
+            bubble.appendChild(t);
+          }
+        }
+        if (rawText) addCopyButton(bubble, () => rawText);
+      }
+    }
+    if (messagesEl.children.length === 0) messagesEl.innerHTML = EMPTY_HTML;
+    sess.messagesHtml = messagesEl.innerHTML;
+    saveSessions(true);
+    scrollBottom();
+  } catch(e) {
+    messagesEl.innerHTML = EMPTY_HTML;
+  }
+}
+function _makeImportItem(s, now, onClick, extraMeta, imported) {
+  const d = new Date(s.modified * 1000);
+  const isToday = d.toDateString() === now.toDateString();
+  const dateStr = isToday
+    ? d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' }) + ' ' +
+      d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
+  const metaParts = [dateStr];
+  if (extraMeta) metaParts.push(extraMeta);
+  if (imported) metaParts.push('已匯入');
+  const item = document.createElement('div');
+  item.className = 'import-item' + (imported ? ' imported' : '');
+  item.innerHTML = `
+    <div class="import-item-title">${escHtml((s.last_prompt || '').slice(0, 60))}</div>
+    <div class="import-item-meta">${metaParts.map((p,i) => i ? `<span class="dot">·</span>${escHtml(p)}` : escHtml(p)).join('')}</div>
+  `;
+  item.addEventListener('click', onClick);
+  return item;
+}
+
+async function loadRemoteSessions() {
+  const container = document.getElementById('remote-sessions-section');
+  container.innerHTML = '';
+  try {
+    const res = await fetch('/api/nodes');
+    if (!res.ok) return;
+    const { nodes } = await res.json();
+    const remoteNodes = (nodes || []).filter(n => n.id !== 'local' && n.status === 'online');
+    for (const node of remoteNodes) {
+      const section = document.createElement('div');
+      section.className = 'remote-node-section';
+      const header = document.createElement('div');
+      header.className = 'remote-node-header';
+      header.innerHTML = `<span class="section-icon">💻</span><span class="section-label">${escHtml(node.name)}</span><span class="chevron">▶</span>`;
+      const list = document.createElement('div');
+      list.className = 'remote-node-list';
+      const inner = document.createElement('div');
+      inner.className = 'remote-node-list-inner';
+      list.appendChild(inner);
+      header.addEventListener('click', () => {
+        const opening = !header.classList.contains('open');
+        header.classList.toggle('open');
+        list.classList.toggle('open');
+        if (opening) _fetchRemoteNodeSessions(node, inner);
+      });
+      section.appendChild(header);
+      section.appendChild(list);
+      container.appendChild(section);
+    }
+  } catch(e) {}
+}
+
+async function _fetchRemoteNodeSessions(node, innerEl) {
+  innerEl.innerHTML = '<div style="padding:10px 2px;font-size:12px;color:var(--faint);text-align:center">載入中…</div>';
+  try {
+    const res = await fetch(`/api/proxy/${node.id}/api/sessions`);
+    if (!res.ok) { innerEl.innerHTML = '<div style="padding:10px 2px;font-size:12px;color:var(--red);text-align:center">載入失敗</div>'; return; }
+    const data = await res.json();
+    const all = data.sessions || [];
+    if (all.length === 0) {
+      innerEl.innerHTML = '<div style="padding:10px 2px;font-size:12px;color:var(--faint);text-align:center">無 session</div>';
+      return;
+    }
+    const existingMap = new Map(sessions.filter(s => s.claudeSessionId).map(s => [s.claudeSessionId, s.id]));
+    innerEl.innerHTML = '';
+    const now = new Date();
+    for (const s of all) {
+      const localId = existingMap.get(s.session_id);
+      const cwdMeta = s.cwd ? s.cwd.split('/').slice(-2).join('/') : null;
+      if (localId) {
+        innerEl.appendChild(_makeImportItem(s, now, () => { switchSession(localId); closeSidebar(); }, cwdMeta, true));
+      } else {
+        innerEl.appendChild(_makeImportItem(s, now, () => importRemoteSession(node, s), cwdMeta, false));
+      }
+    }
+  } catch(e) {
+    innerEl.innerHTML = '<div style="padding:10px 2px;font-size:12px;color:var(--red);text-align:center">載入失敗</div>';
+  }
+}
+
+async function importRemoteSession(node, s) {
+  if (running()) return;
+  saveCurrentMessages();
+  const sess = createSessionObj();
+  sess.claudeSessionId = s.session_id;
+  sess.title = s.last_prompt.slice(0, 40) || 'Imported';
+  sess.nodeId = node.id;
+  sess.nodeName = node.name;
+  sess.workdir = s.cwd || sess.workdir;
+  sessions.unshift(sess);
+  saveSessions(true);
+  currentLocalId = sess.id;
+  sessionId = s.session_id;
+  workdirEl.value = sess.workdir;
+  updateWorkdirBar();
+  messagesEl.innerHTML = '<div style="text-align:center;color:var(--faint);font-size:12px;padding:30px 0">載入對話歷史中...</div>';
+  renderSessionList();
+  closeSidebar();
+  updateUIForSession(currentLocalId);
+  updateWorkdirBar();
+
+  try {
+    const res = await fetch(`/api/proxy/${node.id}/api/session/history?session_id=${encodeURIComponent(s.session_id)}`);
+    const data = await res.json();
+    messagesEl.innerHTML = '';
+    for (const msg of data.messages || []) {
+      if (msg.role === 'user') {
+        const d = document.createElement('div');
+        d.className = 'msg user';
+        d.innerHTML = `<div class="msg-bubble">${escHtml(msg.text)}</div>`;
+        messagesEl.appendChild(d);
+      } else if (msg.role === 'assistant') {
+        const bubble = createAssistantBubble();
+        let rawText = '';
+        for (const block of msg.blocks || []) {
+          if (block.type === 'text') {
+            rawText = block.text;
+            const textEl = document.createElement('div');
+            textEl.className = 'text-content';
+            if (typeof marked !== 'undefined') {
+              textEl.innerHTML = marked.parse(block.text);
+              textEl.classList.add('md');
+            } else {
+              textEl.textContent = block.text;
+            }
+            bubble.appendChild(textEl);
+          } else if (block.type === 'tool_use') {
+            const t = document.createElement('div');
+            t.className = 'tool-block';
+            t.innerHTML = `<div class="tool-header"><span>🔧 ${escHtml(block.name)}</span><span class="chevron">▼</span></div><div class="tool-body">${escHtml(JSON.stringify(block.input||{},null,2))}</div>`;
+            t.querySelector('.tool-header').addEventListener('click', () => t.classList.toggle('open'));
+            bubble.appendChild(t);
+          }
+        }
+        if (rawText) addCopyButton(bubble, () => rawText);
+      }
+    }
+    if (messagesEl.children.length === 0) messagesEl.innerHTML = EMPTY_HTML;
+    sess.messagesHtml = messagesEl.innerHTML;
+    saveSessions(true);
+    scrollBottom();
+  } catch(e) {
+    messagesEl.innerHTML = EMPTY_HTML;
+  }
+}
+
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebar-overlay').classList.remove('open');
+}
+
+function renderSessionList() {
+  sessionListEl.innerHTML = '';
+  const now = new Date();
+  const getTs = s => s.updatedAt || (s.createdAt ? new Date(s.createdAt).getTime() : 0);
+  const sorted = [...sessions].sort((a, b) => getTs(b) - getTs(a));
+  for (const sess of sorted) {
+    const item = document.createElement('div');
+    item.className = 'session-item' + (sess.id === currentLocalId ? ' active' : '');
+    const ts = sess.updatedAt || (sess.createdAt ? new Date(sess.createdAt).getTime() : 0);
+    const d = new Date(ts);
+    const isToday = d.toDateString() === now.toDateString();
+    const dateStr = isToday
+      ? d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })
+      : d.toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' }) + ' ' +
+        d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
+    const isRemote = sess.nodeId && sess.nodeId !== "local";
+    const badgeHtml = isRemote
+      ? `<span class="node-badge remote">${escHtml(sess.nodeName || sess.nodeId)}</span>`
+      : '';
+    item.innerHTML = `
+      <div class="session-item-info">
+        <div class="session-item-title">${escHtml(sess.title)}${badgeHtml ? ' ' + badgeHtml : ''}</div>
+        <div class="session-item-date">${dateStr}</div>
+      </div>
+      <button class="session-delete" title="刪除">✕</button>
+    `;
+    item.querySelector('.session-delete').addEventListener('click', e => {
+      e.stopPropagation();
+      deleteSession(sess.id);
+    });
+    item.addEventListener('click', () => switchSession(sess.id));
+    sessionListEl.appendChild(item);
+  }
+}
+
+// ── Session ops ──
+function createSessionObj() {
+  const id = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36);
+  return { id, claudeSessionId: "", title: "新對話", workdir: "/home/youruser", nodeId: "local", createdAt: new Date().toISOString(), updatedAt: Date.now(), messagesHtml: EMPTY_HTML, activeTaskId: null };
+}
+async function newSession() {
+  closeSidebar();
+  let selectedNode = { id: "local", name: "Local" };
+  try {
+    const nodesRes = await fetch('/api/nodes').catch(() => null);
+    if (nodesRes && nodesRes.ok) {
+      const { nodes } = await nodesRes.json();
+      if (nodes && nodes.length > 1) {
+        selectedNode = await openNodeModal(nodes);
+      }
+    }
+  } catch {
+    // no-op — fall back to local
+  }
+
+  let workdir;
+  try {
+    workdir = await openWorkdirModal(selectedNode.id);
+  } catch {
+    return; // user cancelled
+  }
+
+  // Disconnect current stream (task keeps running on server)
+  const prevSS = getSS(currentLocalId);
+  if (prevSS.abortCtrl) { prevSS.abortCtrl.abort(); prevSS.abortCtrl = null; }
+  saveCurrentMessages();
+  const sess = createSessionObj();
+  sess.workdir = workdir;
+  sess.nodeId = selectedNode.id;
+  sess.nodeName = selectedNode.name;
+  sessions.unshift(sess);
+  saveSessions(true);
+  currentLocalId = sess.id;
+  sessionId = "";
+  workdirEl.value = workdir;
+  messagesEl.innerHTML = EMPTY_HTML;
+  renderSessionList();
+  updateUIForSession(currentLocalId);
+  updateWorkdirBar();
+}
+function switchSession(id) {
+  if (id === currentLocalId) { closeSidebar(); return; }
+  // Disconnect current session's stream (task keeps running on server)
+  const prevSS = getSS(currentLocalId);
+  if (prevSS.abortCtrl) { prevSS.abortCtrl.abort(); prevSS.abortCtrl = null; }
+  saveCurrentMessages();
+  const sess = sessions.find(s => s.id === id);
+  if (!sess) return;
+  currentLocalId = id;
+  sessionId = sess.claudeSessionId;
+  workdirEl.value = sess.workdir || '/home/youruser';
+  messagesEl.innerHTML = sess.messagesHtml;
+  messagesEl.querySelectorAll('.thinking-dots').forEach(el => el.remove());
+  reattachToolListeners();
+  renderSessionList();
+  closeSidebar();
+  updateUIForSession(currentLocalId);
+  updateWorkdirBar();
+  setTimeout(() => scrollBottom(), 50);
+  // Reconnect if this session has a running task
+  reconnectIfNeeded();
+}
+function deleteSession(id) {
+  const idx = sessions.findIndex(s => s.id === id);
+  if (idx === -1) return;
+  sessions.splice(idx, 1);
+  saveSessions(true);
+  if (id === currentLocalId) {
+    if (sessions.length > 0) { switchSession(sessions[0].id); return; }
+    const sess = createSessionObj();
+    sessions.unshift(sess);
+    saveSessions(true);
+    currentLocalId = sess.id;
+    sessionId = "";
+    messagesEl.innerHTML = EMPTY_HTML;
+  }
+  renderSessionList();
+}
+function reattachToolListeners() {
+  messagesEl.querySelectorAll('.tool-block').forEach(block => {
+    const header = block.querySelector('.tool-header');
+    if (!header) return;
+    const fresh = header.cloneNode(true);
+    header.replaceWith(fresh);
+    fresh.addEventListener('click', () => block.classList.toggle('open'));
+  });
+}
+
+// ── Workdir chip ──
+const workdirChip = document.getElementById('workdir-chip');
+function updateWorkdirBar() {
+  const path = workdirEl.value || '/home/youruser';
+  const short = path.replace('/home/youruser', '~');
+  const parts = short.split('/').filter(Boolean);
+  workdirChip.textContent = parts.length ? parts[parts.length - 1] : '~';
+  workdirChip.title = path;
+}
+
+// ── Helpers ──
+const scrollBottom = () => messagesEl.scrollTop = messagesEl.scrollHeight;
+function escHtml(s) {
+  return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+function addUserMsg(text) {
+  const d = document.createElement("div");
+  d.className = "msg user";
+  d.innerHTML = `<div class="msg-bubble">${escHtml(text)}</div>`;
+  messagesEl.appendChild(d);
+  scrollBottom();
+}
+function createAssistantBubble() {
+  const d = document.createElement("div");
+  d.className = "msg assistant";
+  const b = document.createElement("div");
+  b.className = "msg-bubble";
+  b.innerHTML = '<div class="thinking-dots"><span></span><span></span><span></span></div>';
+  d.appendChild(b);
+  messagesEl.appendChild(d);
+  scrollBottom();
+  return b;
+}
+function clearThinkingDots(bubble) {
+  const dots = bubble.querySelector('.thinking-dots');
+  if (dots) dots.remove();
+}
+function addCopyButton(bubble, getText) {
+  if (bubble.parentElement.querySelector('.msg-actions')) return;
+  const actions = document.createElement("div");
+  actions.className = "msg-actions";
+  const btn = document.createElement("button");
+  btn.className = "copy-btn";
+  btn.textContent = "複製";
+  btn.addEventListener("click", () => {
+    const text = getText();
+    if (!text) return;
+    navigator.clipboard.writeText(text).then(() => {
+      btn.textContent = "已複製"; btn.classList.add("copied");
+      setTimeout(() => { btn.textContent = "複製"; btn.classList.remove("copied"); }, 2000);
+    }).catch(() => {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.cssText = "position:fixed;opacity:0";
+      document.body.appendChild(ta); ta.select(); document.execCommand("copy");
+      document.body.removeChild(ta);
+      btn.textContent = "已複製"; btn.classList.add("copied");
+      setTimeout(() => { btn.textContent = "複製"; btn.classList.remove("copied"); }, 2000);
+    });
+  });
+  actions.appendChild(btn);
+  bubble.parentElement.appendChild(actions);
+}
+function setRunning(localId, v) {
+  getSS(localId).running = v;
+  if (localId !== currentLocalId) return;
+  sendBtn.textContent = v ? "■" : "▶";
+  sendBtn.classList.toggle("stop", v);
+  statusEl.textContent = v ? "執行中" : "待機中";
+  statusEl.className = v ? "running" : "";
+}
+function updateUIForSession(localId) {
+  const v = getSS(localId).running;
+  sendBtn.textContent = v ? "■" : "▶";
+  sendBtn.classList.toggle("stop", v);
+  statusEl.textContent = v ? "執行中" : "待機中";
+  statusEl.className = v ? "running" : "";
+}
+async function stopTask() {
+  const ss = getSS(currentLocalId);
+  ss.userStopped = true;
+  if (ss.abortCtrl) { ss.abortCtrl.abort(); ss.abortCtrl = null; }
+  if (ss.procId) {
+    const pid = ss.procId; ss.procId = null;
+    await fetch("/api/abort", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ proc_id: pid }),
+    }).catch(() => {});
+  }
+}
+
+// ── Stream task (reusable for new tasks and reconnection) ──
+async function streamTask(taskId, bubble, localId) {
+  const ss = getSS(localId);
+  let textEl = null;
+  let rawText = "";
+  let taskDone = false;
+  const myStreamId = ++ss.streamId;
+
+  ss.abortCtrl = new AbortController();
+  ss.procId = taskId;
+
+  try {
+    const res = await fetch(`/api/stream/${taskId}`, { signal: ss.abortCtrl.signal });
+
+    if (!res.ok) {
+      // Task expired (server restart) — try three fallbacks in order
+      ss.abortCtrl = null; ss.procId = null;
+      setRunning(localId, false);
+      const sess = sessions.find(s => s.id === localId);
+      if (sess) { sess.activeTaskId = null; saveSessions(true); }
+
+      // 1. SW Cache API (collected while SW watched the task)
+      let restored = false;
+      try {
+        const cache = await caches.open('task-results-v1');
+        const cached = await cache.match('/task-result/' + taskId);
+        if (cached) {
+          const data = await cached.json();
+          if (data.text) {
+            bubble.innerHTML = '';
+            const te = document.createElement('div');
+            te.className = 'text-content';
+            if (typeof marked !== 'undefined') { te.innerHTML = marked.parse(data.text); te.classList.add('md'); }
+            else { te.textContent = data.text; }
+            bubble.appendChild(te);
+            addCopyButton(bubble, () => data.text);
+            saveCurrentMessages();
+            await cache.delete('/task-result/' + taskId);
+            restored = true;
+          }
+        }
+      } catch(ce) {}
+
+      // 2. Session history API (reads from disk, survives server restart)
+      if (!restored && sess && sess.claudeSessionId) {
+        try {
+          const isRemote = sess.nodeId && sess.nodeId !== 'local';
+          const historyUrl = isRemote
+            ? `/api/proxy/${sess.nodeId}/api/session/history?session_id=${encodeURIComponent(sess.claudeSessionId)}`
+            : `/api/session/history?session_id=${encodeURIComponent(sess.claudeSessionId)}`;
+          const hr = await fetch(historyUrl);
+          if (hr.ok) {
+            const hdata = await hr.json();
+            const msgs = hdata.messages || [];
+            const lastAsst = [...msgs].reverse().find(m => m.role === 'assistant');
+            if (lastAsst && lastAsst.blocks && lastAsst.blocks.length > 0) {
+              bubble.innerHTML = '';
+              for (const block of lastAsst.blocks) {
+                if (block.type === 'text' && block.text) {
+                  const te = document.createElement('div');
+                  te.className = 'text-content';
+                  if (typeof marked !== 'undefined') { te.innerHTML = marked.parse(block.text); te.classList.add('md'); }
+                  else { te.textContent = block.text; }
+                  bubble.appendChild(te);
+                  addCopyButton(bubble, () => block.text);
+                  restored = true;
+                }
+              }
+              if (restored) saveSessionMessages(localId);
+            }
+          }
+        } catch(he) {}
+      }
+
+      // 3. Fallback: keep whatever localStorage had (may be partial or empty)
+      return;
+    }
+
+    // Keep thinking dots if already present (fresh bubble), or add them for reconnection
+    if (!bubble.querySelector('.thinking-dots')) {
+      bubble.innerHTML = '<div class="thinking-dots"><span></span><span></span><span></span></div>';
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data: ")) continue;
+        let ev;
+        try { ev = JSON.parse(line.slice(6)); } catch { continue; }
+        handleEvent(ev);
+      }
+    }
+  } catch(e) {
+    // 不顯示網路中斷錯誤，重連邏輯會處理
+  }
+
+  finalize();
+
+  function finalize() {
+    if (myStreamId !== ss.streamId) return; // stale stream, ignore
+    ss.abortCtrl = null; ss.procId = null;
+    if (localId === currentLocalId) scrollBottom();
+    if (rawText) addCopyButton(bubble, () => rawText);
+    const shouldClear = taskDone || ss.userStopped;
+    ss.userStopped = false;
+    setRunning(localId, false);
+    if (shouldClear) {
+      const s = sessions.find(x => x.id === localId);
+      if (s) { s.activeTaskId = null; saveSessions(true); }
+    }
+    // If task done but bubble still shows thinking dots (events already expired on agent),
+    // clear dots and restore: SW cache first, then session history.
+    if (taskDone && bubble.querySelector('.thinking-dots')) {
+      clearThinkingDots(bubble);
+      const s = sessions.find(x => x.id === localId);
+      (async () => {
+        let restored = false;
+        try {
+          const cache = await caches.open('task-results-v1');
+          const cached = await cache.match('/task-result/' + taskId);
+          if (cached) {
+            const data = await cached.json();
+            if (data && data.text) {
+              bubble.innerHTML = '';
+              const te = document.createElement('div');
+              te.className = 'text-content';
+              if (typeof marked !== 'undefined') { te.innerHTML = marked.parse(data.text); te.classList.add('md'); }
+              else { te.textContent = data.text; }
+              bubble.appendChild(te);
+              addCopyButton(bubble, () => data.text);
+              await cache.delete('/task-result/' + taskId);
+              restored = true;
+            }
+          }
+        } catch(_) {}
+        if (!restored && s && s.claudeSessionId) {
+          const isRemote = s.nodeId && s.nodeId !== 'local';
+          const histUrl = isRemote
+            ? `/api/proxy/${s.nodeId}/api/session/history?session_id=${encodeURIComponent(s.claudeSessionId)}`
+            : `/api/session/history?session_id=${encodeURIComponent(s.claudeSessionId)}`;
+          try {
+            const hr = await fetch(histUrl);
+            if (!hr.ok) return;
+            const hdata = await hr.json();
+            const lastAsst = [...(hdata.messages || [])].reverse().find(m => m.role === 'assistant');
+            if (!lastAsst) return;
+            bubble.innerHTML = '';
+            for (const block of lastAsst.blocks || []) {
+              if (block.type === 'text' && block.text) {
+                const te = document.createElement('div');
+                te.className = 'text-content';
+                if (typeof marked !== 'undefined') { te.innerHTML = marked.parse(block.text); te.classList.add('md'); }
+                else { te.textContent = block.text; }
+                bubble.appendChild(te);
+                addCopyButton(bubble, () => block.text);
+                restored = true;
+              }
+            }
+          } catch(_) {}
+        }
+        if (restored) {
+          saveSessionMessages(localId, false);
+          if (localId === currentLocalId) scrollBottom();
+        }
+      })();
+    }
+    saveSessionMessages(localId, taskDone); // only touch time on natural completion
+  }
+
+  function handleEvent(ev) {
+    if (ev.type === "done") { taskDone = true; return; }
+
+    if (ev.type === "error") {
+      clearThinkingDots(bubble);
+      bubble.innerHTML += `<div class="error-block">錯誤：${escHtml(ev.message)}</div>`;
+      return;
+    }
+
+    if (ev.type === "system" && ev.session_id) {
+      const s = sessions.find(x => x.id === localId);
+      if (s) { s.claudeSessionId = ev.session_id; saveSessions(true); }
+      if (localId === currentLocalId) sessionId = ev.session_id;
+    }
+
+    if (ev.type === "assistant" && ev.message) {
+      clearThinkingDots(bubble);
+      for (const block of ev.message.content || []) {
+        if (block.type === "text" && block.text) {
+          if (!textEl) {
+            textEl = document.createElement("div");
+            textEl.className = "text-content";
+            bubble.appendChild(textEl);
+          }
+          rawText = block.text;
+          if (typeof marked !== "undefined") {
+            textEl.innerHTML = marked.parse(block.text);
+            textEl.classList.add("md");
+          } else {
+            textEl.textContent = block.text;
+          }
+          if (localId === currentLocalId) scrollBottom();
+        }
+        if (block.type === "tool_use") {
+          clearThinkingDots(bubble);
+          const t = document.createElement("div");
+          t.className = "tool-block";
+          t.innerHTML = `<div class="tool-header"><span>🔧 ${escHtml(block.name)}</span><span class="chevron">▼</span></div><div class="tool-body">${escHtml(JSON.stringify(block.input||{},null,2))}</div>`;
+          t.querySelector(".tool-header").addEventListener("click", () => t.classList.toggle("open"));
+          bubble.appendChild(t);
+          if (localId === currentLocalId) scrollBottom();
+        }
+      }
+    }
+
+    if (ev.type === "result") {
+      if (ev.session_id) {
+        const s = sessions.find(x => x.id === localId);
+        if (s) { s.claudeSessionId = ev.session_id; saveSessions(true); }
+        if (localId === currentLocalId) sessionId = ev.session_id;
+      }
+      const existing = bubble.querySelector('.result-block');
+      if (existing) existing.remove();
+      const r = document.createElement("div");
+      r.className = "result-block";
+      r.textContent = `✓ 完成  $${(ev.total_cost_usd||ev.cost_usd||0).toFixed(4)}`;
+      bubble.appendChild(r);
+    }
+  }
+}
+
+// ── Send ──
+async function send() {
+  const msg = promptEl.value.trim();
+  if (!msg || running()) return;
+
+  promptEl.value = "";
+  promptEl.style.height = "auto";
+
+  const myLocalId = currentLocalId;
+  const placeholder = messagesEl.querySelector('div[style*="text-align:center"]');
+  if (placeholder) placeholder.remove();
+
+  addUserMsg(msg);
+  updateWorkdirBar();
+  setRunning(myLocalId, true);
+
+  const sess = getCurrentSession();
+  if (sess && sess.title === "新對話") {
+    sess.title = msg.slice(0, 40) + (msg.length > 40 ? "…" : "");
+    saveSessions(true); renderSessionList();
+  }
+
+  const bubble = createAssistantBubble();
+
+  let taskId;
+  try {
+    const curSess = getCurrentSession();
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: msg, workdir: workdirEl.value, session_id: sessionId, node_id: curSess ? (curSess.nodeId || "local") : "local" }),
+    });
+    const data = await res.json();
+    taskId = data.task_id;
+  } catch(e) {
+    bubble.innerHTML = `<div class="error-block">連線錯誤：${escHtml(String(e))}</div>`;
+    setRunning(myLocalId, false); saveCurrentMessages(); return;
+  }
+
+  if (sess) { sess.activeTaskId = taskId; sess.updatedAt = Date.now(); saveSessions(true); }
+  saveCurrentMessages();
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.ready.then(reg => {
+      if (reg.active) reg.active.postMessage({type: 'watchTask', taskId});
+    }).catch(() => {});
+  }
+  await streamTask(taskId, bubble, myLocalId);
+}
+
+
+// ── Init ──
+loadSessions();
+if (sessions.length === 0) {
+  const sess = createSessionObj();
+  sessions.push(sess); saveSessions(true);
+  currentLocalId = sess.id;
+  messagesEl.innerHTML = EMPTY_HTML;
+} else {
+  const getTs2 = s => s.updatedAt || (s.createdAt ? new Date(s.createdAt).getTime() : 0);
+  const mostRecent = [...sessions].sort((a, b) => getTs2(b) - getTs2(a))[0];
+  currentLocalId = mostRecent.id;
+  sessionId = mostRecent.claudeSessionId;
+  workdirEl.value = mostRecent.workdir || '/home/youruser';
+  messagesEl.innerHTML = mostRecent.messagesHtml;
+  messagesEl.querySelectorAll('.thinking-dots').forEach(el => el.remove());
+  reattachToolListeners();
+  setTimeout(() => scrollBottom(), 50);
+}
+renderSessionList();
+updateWorkdirBar();
+
+// ── On page load: if current session has a pending activeTaskId, reconnect ──
+setTimeout(reconnectIfNeeded, 300);
+
+// ── Refresh already-imported sessions on page load ──
+(async function refreshImportedSessions() {
+  const imported = sessions.filter(s => s.claudeSessionId);
+  if (!imported.length) return;
+  let changed = false;
+  await Promise.all(imported.map(async sess => {
+    try {
+      const res = await fetch(`/api/session/history?session_id=${encodeURIComponent(sess.claudeSessionId)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const msgs = data.messages || [];
+      if (!msgs.length) return;
+      // Rebuild messagesHtml from latest history
+      const tmp = document.createElement('div');
+      for (const msg of msgs) {
+        if (msg.role === 'user') {
+          const d = document.createElement('div');
+          d.className = 'msg user';
+          d.innerHTML = `<div class="msg-bubble">${escHtml(msg.text)}</div>`;
+          tmp.appendChild(d);
+        } else if (msg.role === 'assistant') {
+          const d = document.createElement('div');
+          d.className = 'msg assistant';
+          const b = document.createElement('div');
+          b.className = 'msg-bubble';
+          let rawText = '';
+          for (const block of msg.blocks || []) {
+            if (block.type === 'text' && block.text) {
+              rawText = block.text;
+              const te = document.createElement('div');
+              te.className = 'text-content';
+              if (typeof marked !== 'undefined') { te.innerHTML = marked.parse(block.text); te.classList.add('md'); }
+              else { te.textContent = block.text; }
+              b.appendChild(te);
+            } else if (block.type === 'tool_use') {
+              const t = document.createElement('div');
+              t.className = 'tool-block';
+              t.innerHTML = `<div class="tool-header"><span>🔧 ${escHtml(block.name)}</span><span class="chevron">▼</span></div><div class="tool-body">${escHtml(JSON.stringify(block.input||{},null,2))}</div>`;
+              t.querySelector('.tool-header').addEventListener('click', () => t.classList.toggle('open'));
+              b.appendChild(t);
+            }
+          }
+          if (rawText) {
+            const actions = document.createElement('div');
+            actions.className = 'msg-actions';
+            const btn = document.createElement('button');
+            btn.className = 'copy-btn';
+            btn.textContent = '複製';
+            btn.addEventListener('click', ((text) => () => {
+              navigator.clipboard.writeText(text).catch(() => {});
+              btn.textContent = '已複製';
+              setTimeout(() => { btn.textContent = '複製'; }, 2000);
+            })(rawText));
+            actions.appendChild(btn);
+            d.appendChild(actions);
+          }
+          d.appendChild(b);
+          tmp.appendChild(d);
+        }
+      }
+      sess.messagesHtml = tmp.innerHTML;
+      // Update title from last user message
+      const lastUser = [...msgs].reverse().find(m => m.role === 'user');
+      if (lastUser) sess.title = lastUser.text.slice(0, 40) + (lastUser.text.length > 40 ? '…' : '');
+      changed = true;
+      // If this is the current session, refresh the view
+      if (sess.id === currentLocalId) {
+        messagesEl.innerHTML = sess.messagesHtml;
+        messagesEl.querySelectorAll('.thinking-dots').forEach(el => el.remove());
+        reattachToolListeners();
+        setTimeout(() => scrollBottom(), 50);
+      }
+    } catch {}
+  }));
+  if (changed) { saveSessions(true); renderSessionList(); }
+})();
+
+// ── Reconnect active task on page load ──
+reconnectIfNeeded();
+
+// ── Restore empty bubbles from session history (runs after reconnect attempt) ──
+async function restoreEmptyBubbles() {
+  const sess = getCurrentSession();
+  if (!sess || !sess.claudeSessionId || running()) return;
+  const allAssistant = [...messagesEl.querySelectorAll('.msg.assistant')];
+  const last = allAssistant[allAssistant.length - 1];
+  if (!last) return;
+  const bubble = last.querySelector('.msg-bubble');
+  if (!bubble || bubble.textContent.trim() !== '') return; // already has content
+  try {
+    const hr = await fetch('/api/session/history?session_id=' + encodeURIComponent(sess.claudeSessionId));
+    if (!hr.ok) return;
+    const hdata = await hr.json();
+    const msgs = hdata.messages || [];
+    const lastAsst = [...msgs].reverse().find(m => m.role === 'assistant');
+    if (!lastAsst || !lastAsst.blocks) return;
+    bubble.innerHTML = '';
+    for (const block of lastAsst.blocks) {
+      if (block.type === 'text' && block.text) {
+        const te = document.createElement('div');
+        te.className = 'text-content';
+        if (typeof marked !== 'undefined') { te.innerHTML = marked.parse(block.text); te.classList.add('md'); }
+        else { te.textContent = block.text; }
+        bubble.appendChild(te);
+        addCopyButton(bubble, () => block.text);
+      }
+    }
+    saveCurrentMessages();
+  } catch(e) {}
+}
+setTimeout(restoreEmptyBubbles, 500);
+
+// Listen for SW messages
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data && e.data.type === 'notificationClicked') {
+      // Force-abort any stale stream before reconnecting — the abort may not
+      // have completed yet when visibilitychange fires on fast resume.
+      const ss = getSS(currentLocalId);
+      if (ss.abortCtrl) { ss.abortCtrl.abort(); ss.abortCtrl = null; }
+      setRunning(currentLocalId, false);
+      setTimeout(reconnectIfNeeded, 50);
+    }
+  });
+}
+
+// ── Reconnect helper ──
+function reconnectIfNeeded() {
+  const sess = getCurrentSession();
+  if (!sess || !sess.activeTaskId) return;
+
+  // Abort any stale stream first
+  const ss = getSS(currentLocalId);
+  if (ss.abortCtrl) { ss.abortCtrl.abort(); ss.abortCtrl = null; }
+  setRunning(currentLocalId, false);
+
+  const myLocalId = currentLocalId;
+  const taskId = sess.activeTaskId;
+  const placeholder = messagesEl.querySelector('div[style*="text-align:center"]');
+  if (placeholder) placeholder.remove();
+  const allAssistant = [...messagesEl.querySelectorAll('.msg.assistant')];
+  const last = allAssistant[allAssistant.length - 1];
+  let bubble = last ? last.querySelector('.msg-bubble') : null;
+  if (!bubble) bubble = createAssistantBubble();
+
+  // Check SW cache first — task may have completed while app was in background
+  (async () => {
+    if ('caches' in window) {
+      try {
+        const cache = await caches.open('task-results-v1');
+        const cached = await cache.match('/task-result/' + taskId);
+        if (cached) {
+          const data = await cached.json();
+          if (data && data.text) {
+            clearThinkingDots(bubble);
+            bubble.innerHTML = '';
+            const te = document.createElement('div');
+            te.className = 'text-content';
+            if (typeof marked !== 'undefined') { te.innerHTML = marked.parse(data.text); te.classList.add('md'); }
+            else { te.textContent = data.text; }
+            bubble.appendChild(te);
+            addCopyButton(bubble, () => data.text);
+            await cache.delete('/task-result/' + taskId);
+            const s = sessions.find(x => x.id === myLocalId);
+            if (s) { s.activeTaskId = null; saveSessions(true); }
+            saveSessionMessages(myLocalId, false);
+            scrollBottom();
+            return; // restored from cache, no need to reconnect stream
+          }
+        }
+      } catch(_) {}
+    }
+    // No cache hit — reconnect stream
+    setRunning(myLocalId, true);
+    streamTask(taskId, bubble, myLocalId);
+    // Safety net: if still loading after 8s, restore from session history
+    setTimeout(async () => {
+      if (!running() || currentLocalId !== myLocalId) return;
+      if (!bubble.querySelector('.thinking-dots')) return;
+      const ss2 = getSS(myLocalId);
+      if (ss2.abortCtrl) { ss2.abortCtrl.abort(); ss2.abortCtrl = null; }
+      setRunning(myLocalId, false);
+      const s = sessions.find(x => x.id === myLocalId);
+      if (s) { s.activeTaskId = null; saveSessions(true); }
+      clearThinkingDots(bubble);
+      if (!s || !s.claudeSessionId) return;
+      const isRemote = s.nodeId && s.nodeId !== 'local';
+      const histUrl = isRemote
+        ? `/api/proxy/${s.nodeId}/api/session/history?session_id=${encodeURIComponent(s.claudeSessionId)}`
+        : `/api/session/history?session_id=${encodeURIComponent(s.claudeSessionId)}`;
+      try {
+        const hr = await fetch(histUrl);
+        if (!hr.ok) return;
+        const hdata = await hr.json();
+        const lastAsst = [...(hdata.messages || [])].reverse().find(m => m.role === 'assistant');
+        if (!lastAsst) return;
+        bubble.innerHTML = '';
+        for (const block of lastAsst.blocks || []) {
+          if (block.type === 'text' && block.text) {
+            const te = document.createElement('div');
+            te.className = 'text-content';
+            if (typeof marked !== 'undefined') { te.innerHTML = marked.parse(block.text); te.classList.add('md'); }
+            else { te.textContent = block.text; }
+            bubble.appendChild(te);
+            addCopyButton(bubble, () => block.text);
+          }
+        }
+        saveSessionMessages(myLocalId, false);
+        scrollBottom();
+      } catch(_) {}
+    }, 8000);
+  })();
+}
+
+// ── Page visibility / reconnect ──
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    pageHiding = true;
+    const ss = getSS(currentLocalId);
+    if (ss.abortCtrl) { ss.abortCtrl.abort(); ss.abortCtrl = null; }
+  } else {
+    pageHiding = false;
+    reconnectIfNeeded();
+    setTimeout(restoreEmptyBubbles, 300);
+  }
+});
+window.addEventListener('pagehide', () => {
+  pageHiding = true;
+  const ss = getSS(currentLocalId);
+  if (ss.abortCtrl) { ss.abortCtrl.abort(); ss.abortCtrl = null; }
+});
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) {
+    pageHiding = false;
+    reconnectIfNeeded();
+    setTimeout(restoreEmptyBubbles, 300);
+  }
+});
+
+// ── Terminal ──
+let term = null;
+let termWs = null;
+let fitAddon = null;
+let termSessionId = localStorage.getItem('term_session_id') || '';
+
+function openTerminal() {
+  document.getElementById('terminal-panel').classList.add('open');
+  document.getElementById('sidebar-terminal-btn').classList.add('active');
+
+  if (!term) {
+    term = new Terminal({
+      theme: {
+        background: '#0d1117', foreground: '#e6edf3',
+        cursor: '#58a6ff', selectionBackground: '#30363d',
+        black: '#0d1117', brightBlack: '#484f58',
+      },
+      fontFamily: 'monospace', fontSize: 13,
+      lineHeight: 1.2, cursorBlink: true,
+    });
+    fitAddon = new FitAddon.FitAddon();
+    term.loadAddon(fitAddon);
+    term.open(document.getElementById('terminal-container'));
+    fitAddon.fit();
+    connectTerminal();
+
+    new ResizeObserver(() => {
+      if (fitAddon) {
+        try { fitAddon.fit(); } catch(e) {}
+        sendResize();
+      }
+    }).observe(document.getElementById('terminal-container'));
+  } else {
+    try { fitAddon.fit(); } catch(e) {}
+    if (!termWs || termWs.readyState !== WebSocket.OPEN) connectTerminal();
+  }
+}
+
+function closeTerminal() {
+  document.getElementById('terminal-panel').classList.remove('open');
+  document.getElementById('sidebar-terminal-btn').classList.remove('active');
+}
+
+function sendResize() {
+  if (termWs && termWs.readyState === WebSocket.OPEN && term) {
+    termWs.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+  }
+}
+
+function connectTerminal() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const url = `${proto}//${location.host}/ws/terminal${termSessionId ? '?session_id=' + termSessionId : ''}`;
+  termWs = new WebSocket(url);
+  termWs.binaryType = 'arraybuffer';
+
+  termWs.onopen = () => { try { fitAddon.fit(); } catch(e) {} sendResize(); };
+  termWs.onmessage = e => {
+    if (typeof e.data === 'string') {
+      try {
+        const ev = JSON.parse(e.data);
+        if (ev.type === 'session_id') {
+          termSessionId = ev.session_id;
+          localStorage.setItem('term_session_id', termSessionId);
+          return;
+        }
+      } catch(_) {}
+    }
+    if (term) term.write(e.data instanceof ArrayBuffer ? new Uint8Array(e.data) : e.data);
+  };
+  termWs.onclose = () => {
+    // Auto-reconnect after 3s if terminal panel is open
+    setTimeout(() => {
+      if (document.getElementById('terminal-panel').classList.contains('open') && term) {
+        connectTerminal();
+      }
+    }, 3000);
+  };
+  if (!term._dataHandlerSet) {
+    term._dataHandlerSet = true;
+    term.onData(data => {
+      if (termWs && termWs.readyState === WebSocket.OPEN) {
+        termWs.send(new TextEncoder().encode(data));
+      }
+    });
+  }
+}
+
+// ── Node selection modal ──
+function openNodeModal(nodes) {
+  return new Promise((resolve, reject) => {
+    const overlay = document.getElementById('node-overlay');
+    const listEl = document.getElementById('node-list');
+    overlay.classList.add('open');
+    listEl.innerHTML = '';
+    for (const node of nodes) {
+      const offline = node.status === 'offline';
+      const item = document.createElement('div');
+      item.className = 'node-item' + (offline ? ' node-offline' : '');
+      const isHttp = node.url && node.url.startsWith('http://');
+      item.innerHTML = `
+        <div class="node-dot${offline ? ' offline' : ''}"></div>
+        <div class="node-item-info">
+          <div class="node-item-name">${escHtml(node.name)}${isHttp ? ' <span title="未加密連線，建議使用 HTTPS" style="color:#f0883e;font-size:11px">⚠ HTTP</span>' : ''}</div>
+          ${node.url ? `<div class="node-item-url">${escHtml(node.url)}</div>` : '<div class="node-item-url">本機</div>'}
+        </div>
+      `;
+      if (!offline) {
+        item.addEventListener('click', () => { cleanup(); resolve(node); });
+      }
+      listEl.appendChild(item);
+    }
+
+    const onCancel = () => { cleanup(); reject(); };
+    const onClose = () => { cleanup(); reject(); };
+    const onOverlay = (e) => { if (e.target === overlay) onCancel(); };
+    const onKey = (e) => { if (e.key === 'Escape') onCancel(); };
+
+    function cleanup() {
+      overlay.classList.remove('open');
+      document.getElementById('node-cancel-btn').removeEventListener('click', onCancel);
+      document.getElementById('node-close-btn').removeEventListener('click', onClose);
+      overlay.removeEventListener('click', onOverlay);
+      document.removeEventListener('keydown', onKey);
+    }
+
+    document.getElementById('node-cancel-btn').addEventListener('click', onCancel);
+    document.getElementById('node-close-btn').addEventListener('click', onClose);
+    overlay.addEventListener('click', onOverlay);
+    document.addEventListener('keydown', onKey);
+  });
+}
+
+// ── Workdir picker modal ──
+let wdCurPath = '/home/youruser';
+let wdNodeId = 'local';
+let wdResolve = null;
+
+function wdFilesUrl(path) {
+  if (wdNodeId && wdNodeId !== 'local') {
+    return `/api/proxy/${encodeURIComponent(wdNodeId)}/api/files?path=${encodeURIComponent(path)}`;
+  }
+  return '/api/files?path=' + encodeURIComponent(path);
+}
+
+function wdMkdirUrl() {
+  if (wdNodeId && wdNodeId !== 'local') {
+    return `/api/proxy/${encodeURIComponent(wdNodeId)}/api/mkdir`;
+  }
+  return '/api/mkdir';
+}
+
+async function wdLoadDir(path) {
+  wdCurPath = path;
+  document.getElementById('wd-path-text').textContent = path;
+  document.getElementById('wd-path-back').disabled = false;
+  const list = document.getElementById('wd-list');
+  list.innerHTML = '<div style="padding:16px;text-align:center;color:var(--faint);font-size:12px">載入中...</div>';
+  const res = await fetch(wdFilesUrl(path));
+  const data = await res.json();
+  if (data.path && data.path !== path) { wdCurPath = data.path; document.getElementById('wd-path-text').textContent = data.path; }
+  list.innerHTML = '';
+  const dirs = (data.entries || []).filter(e => e.type === 'dir');
+  if (!dirs.length) {
+    list.innerHTML = '<div style="padding:16px;text-align:center;color:var(--faint);font-size:12px">此目錄無子資料夾</div>';
+    return;
+  }
+  for (const d of dirs) {
+    const row = document.createElement('div');
+    row.className = 'wd-dir-entry';
+    row.innerHTML = `<span>📁</span><span class="${d.hidden ? 'wd-dir-hidden' : ''}">${escHtml(d.name)}</span><span style="margin-left:auto;color:var(--faint);font-size:12px">›</span>`;
+    row.addEventListener('click', () => wdLoadDir(path + '/' + d.name));
+    list.appendChild(row);
+  }
+}
+
+function openWorkdirModal(nodeId) {
+  return new Promise((resolve, reject) => {
+    wdResolve = resolve;
+    wdNodeId = nodeId || 'local';
+    wdCurPath = '/home/youruser';
+    document.getElementById('wd-mkdir-input-wrap').classList.remove('open');
+    document.getElementById('wd-mkdir-input').value = '';
+    document.getElementById('wd-overlay').classList.add('open');
+    // For remote nodes start at root (API will redirect to its default)
+    const startPath = wdNodeId === 'local' ? '/home/youruser' : '/';
+    wdLoadDir(startPath);
+
+    const onCancel = () => { cleanup(); reject(); };
+    const onConfirm = () => { cleanup(); resolve(wdCurPath); };
+    const onClose = () => { cleanup(); reject(); };
+    const onBack = () => {
+      const parent = wdCurPath.split('/').slice(0, -1).join('/') || '/';
+      wdLoadDir(parent || '/');
+    };
+    const onMkdir = () => {
+      const wrap = document.getElementById('wd-mkdir-input-wrap');
+      wrap.classList.toggle('open');
+      if (wrap.classList.contains('open')) document.getElementById('wd-mkdir-input').focus();
+    };
+    const onMkdirOk = async () => {
+      const name = document.getElementById('wd-mkdir-input').value.trim();
+      if (!name) return;
+      const res = await fetch(wdMkdirUrl(), {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({path: wdCurPath, name})
+      });
+      const data = await res.json();
+      if (data.ok) {
+        document.getElementById('wd-mkdir-input').value = '';
+        document.getElementById('wd-mkdir-input-wrap').classList.remove('open');
+        await wdLoadDir(wdCurPath);
+        wdLoadDir(data.path);
+      } else {
+        alert(data.error || '建立失敗');
+      }
+    };
+    const onOverlayClick = (e) => { if (e.target === document.getElementById('wd-overlay')) onCancel(); };
+    const onKeydown = (e) => {
+      if (e.key === 'Escape') onCancel();
+      if (e.key === 'Enter' && document.getElementById('wd-mkdir-input-wrap').classList.contains('open')) onMkdirOk();
+    };
+
+    function cleanup() {
+      document.getElementById('wd-overlay').classList.remove('open');
+      document.getElementById('wd-cancel-btn').removeEventListener('click', onCancel);
+      document.getElementById('wd-confirm-btn').removeEventListener('click', onConfirm);
+      document.getElementById('wd-close-btn').removeEventListener('click', onClose);
+      document.getElementById('wd-path-back').removeEventListener('click', onBack);
+      document.getElementById('wd-mkdir-btn').removeEventListener('click', onMkdir);
+      document.getElementById('wd-mkdir-ok').removeEventListener('click', onMkdirOk);
+      document.getElementById('wd-overlay').removeEventListener('click', onOverlayClick);
+      document.removeEventListener('keydown', onKeydown);
+    }
+
+    document.getElementById('wd-cancel-btn').addEventListener('click', onCancel);
+    document.getElementById('wd-confirm-btn').addEventListener('click', onConfirm);
+    document.getElementById('wd-close-btn').addEventListener('click', onClose);
+    document.getElementById('wd-path-back').addEventListener('click', onBack);
+    document.getElementById('wd-mkdir-btn').addEventListener('click', onMkdir);
+    document.getElementById('wd-mkdir-ok').addEventListener('click', onMkdirOk);
+    document.getElementById('wd-overlay').addEventListener('click', onOverlayClick);
+    document.addEventListener('keydown', onKeydown);
+  });
+}
+
+// ── File browser ──
+let filesCurPath = '/home/youruser';
+let filesShowHidden = false;
+
+async function openFiles() {
+  document.getElementById('files-panel').classList.add('open');
+  document.getElementById('sidebar-files-btn').classList.add('active');
+  await loadFiles(filesCurPath);
+}
+function closeFiles() {
+  document.getElementById('files-panel').classList.remove('open');
+  document.getElementById('sidebar-files-btn').classList.remove('active');
+}
+
+async function loadFiles(path) {
+  filesCurPath = path;
+  document.getElementById('files-path-text').textContent = path;
+  document.getElementById('files-path-back').style.visibility =
+    path === '/home/youruser' ? 'hidden' : 'visible';
+
+  const res = await fetch('/api/files?path=' + encodeURIComponent(path)).catch(() => null);
+  if (!res) return;
+  const data = await res.json();
+
+  const list = document.getElementById('files-list');
+  list.innerHTML = '';
+  const entries = data.entries.filter(e => filesShowHidden || !e.hidden);
+  if (!entries.length) {
+    list.innerHTML = '<div style="padding:20px;text-align:center;color:var(--faint);font-size:12px">空資料夾</div>';
+    return;
+  }
+  for (const e of entries) {
+    const row = document.createElement('div');
+    row.className = 'file-entry';
+    const size = e.size != null ? formatSize(e.size) : '';
+    const date = new Date(e.modified * 1000).toLocaleDateString('zh-TW');
+    row.innerHTML = `
+      <span class="file-icon">${e.type === 'dir' ? '📂' : fileIcon(e.name)}</span>
+      <div class="file-info">
+        <div class="file-name${e.hidden ? ' hidden' : ''}">${escHtml(e.name)}</div>
+        <div class="file-meta">${size ? size + ' · ' : ''}${date}</div>
+      </div>
+    `;
+    if (e.type === 'dir') {
+      row.addEventListener('click', () => loadFiles(filesCurPath + '/' + e.name));
+    } else {
+      row.addEventListener('click', () => previewFile(filesCurPath + '/' + e.name, e.name));
+    }
+    list.appendChild(row);
+  }
+}
+
+async function previewFile(path, name) {
+  document.getElementById('files-preview-name').textContent = name;
+  document.getElementById('files-preview-content').textContent = '載入中...';
+  document.getElementById('files-preview').classList.add('open');
+
+  const res = await fetch('/api/file/content?path=' + encodeURIComponent(path)).catch(() => null);
+  if (!res) { document.getElementById('files-preview-content').textContent = '載入失敗'; return; }
+  const data = await res.json();
+  document.getElementById('files-preview-content').textContent =
+    data.error ? '錯誤：' + data.error : (data.content || '（空檔案）');
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+function fileIcon(name) {
+  const ext = name.split('.').pop().toLowerCase();
+  const icons = { py:'🐍', js:'📜', ts:'📜', json:'📋', md:'📝', txt:'📄',
+    html:'🌐', css:'🎨', sh:'⚙️', yml:'📋', yaml:'📋', png:'🖼️',
+    jpg:'🖼️', jpeg:'🖼️', gif:'🖼️', pdf:'📕', zip:'📦', tar:'📦', gz:'📦' };
+  return icons[ext] || '📄';
+}
+
+document.getElementById('files-close').addEventListener('click', closeFiles);
+document.getElementById('files-path-back').addEventListener('click', () => {
+  const parent = filesCurPath.split('/').slice(0, -1).join('/') || '/home/youruser';
+  loadFiles(parent.startsWith('/home/youruser') ? parent : '/home/youruser');
+});
+document.getElementById('files-preview-back').addEventListener('click', () => {
+  document.getElementById('files-preview').classList.remove('open');
+});
+document.getElementById('files-hidden-chk').addEventListener('change', e => {
+  filesShowHidden = e.target.checked;
+  loadFiles(filesCurPath);
+});
+
+// ── Event listeners ──
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js');
+}
+document.getElementById("sidebar-terminal-btn").addEventListener("click", () => { closeSidebar(); openTerminal(); });
+document.getElementById("sidebar-files-btn").addEventListener("click", () => { closeSidebar(); openFiles(); });
+document.getElementById("workdir-chip").addEventListener("click", async () => {
+  const sess = sessions.find(s => s.id === currentLocalId);
+  const nodeId = sess ? (sess.nodeId || 'local') : 'local';
+  try {
+    const newDir = await openWorkdirModal(nodeId);
+    workdirEl.value = newDir;
+    if (sess) { sess.workdir = newDir; saveSessions(); }
+    updateWorkdirBar();
+  } catch { /* cancelled */ }
+});
+document.getElementById("terminal-close").addEventListener("click", closeTerminal);
+document.getElementById("sidebar-btn").addEventListener("click", openSidebar);
+document.getElementById("sidebar-close").addEventListener("click", closeSidebar);
+document.getElementById("sidebar-overlay").addEventListener("click", closeSidebar);
+document.getElementById("sidebar-new-btn").addEventListener("click", newSession);
+document.getElementById("new-btn").addEventListener("click", newSession);
+sendBtn.addEventListener("click", () => { if (running()) stopTask(); else send(); });
+promptEl.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+});
+promptEl.addEventListener("input", () => {
+  promptEl.style.height = "auto";
+  promptEl.style.height = Math.min(promptEl.scrollHeight, 160) + "px";
+});
+</script>
+</body>
+</html>
