@@ -49,6 +49,8 @@ processes = {}  # task_id -> asyncio.subprocess.Process
 
 REDIS_URL = "redis://localhost:6379"
 TASK_TTL = 86400  # 24 hours
+IMPORTED_SESSIONS_KEY = "nexus:ui:imported_sessions"
+IMPORTED_SESSIONS_DELETED_KEY = "nexus:ui:deleted_imported_sessions"
 
 # Global connection pool — shared across all requests
 _redis_pool: Optional[aioredis.Redis] = None
@@ -234,6 +236,27 @@ class ChatRequest(BaseModel):
     session_id: str = ""
     node_id: str = "local"
     provider: str = "claude"
+
+
+class ImportedSessionRecord(BaseModel):
+    id: str
+    claudeSessionId: str
+    sessionSource: str = "claude"
+    sessionSourceLabel: Optional[str] = None
+    provider: str = "claude"
+    providerLabel: Optional[str] = None
+    title: str = "Imported"
+    workdir: str = "/home/youruser"
+    nodeId: str = "local"
+    nodeName: str = "Local"
+    createdAt: Optional[str] = None
+    updatedAt: Optional[int] = None
+    imported: bool = True
+
+
+class ImportedSessionsPayload(BaseModel):
+    sessions: list[ImportedSessionRecord]
+    deletedKeys: list[str] = []
 
 class AbortRequest(BaseModel):
     proc_id: str
@@ -1033,6 +1056,48 @@ async def session_history(session_id: str, source: str = "claude"):
     except Exception as e:
         return {"messages": [], "error": str(e)}
 
+
+@app.get("/api/ui/imported-sessions")
+async def get_imported_sessions():
+    try:
+        r = await get_redis()
+        raw = await r.get(IMPORTED_SESSIONS_KEY)
+        if not raw:
+            return {"sessions": [], "deletedKeys": []}
+        data = json.loads(raw)
+        if not isinstance(data, list):
+            return {"sessions": [], "deletedKeys": []}
+        sessions = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            try:
+                rec = ImportedSessionRecord(**item)
+            except Exception:
+                continue
+            if rec.claudeSessionId:
+                sessions.append(rec.model_dump())
+        return {"sessions": sessions, "deletedKeys": []}
+    except Exception as e:
+        return {"sessions": [], "deletedKeys": [], "error": str(e)}
+
+
+@app.post("/api/ui/imported-sessions")
+async def save_imported_sessions(payload: ImportedSessionsPayload):
+    try:
+        sessions = []
+        for item in payload.sessions[:300]:
+            rec = ImportedSessionRecord(**item.model_dump())
+            if not rec.claudeSessionId:
+                continue
+            sessions.append(rec.model_dump())
+        r = await get_redis()
+        await r.set(IMPORTED_SESSIONS_KEY, json.dumps(sessions))
+        await r.delete(IMPORTED_SESSIONS_DELETED_KEY)
+        return {"ok": True, "count": len(sessions), "deletedCount": 0}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
 @app.get("/api/files")
 async def list_files(path: str = DEFAULT_WORKDIR):
     real = os.path.realpath(path)
@@ -1091,6 +1156,52 @@ async def file_content(path: str):
     except Exception as e:
         return {"content": None, "error": str(e)}
 
+async def _proxy_terminal_ws(websocket: WebSocket, node_id: str, session_id: str):
+    import websockets as _ws
+    r = await get_redis()
+    node = await node_get(r, node_id)
+    if not node:
+        await websocket.close(1008)
+        return
+    token = node.get("token", "")
+    base = node["url"].rstrip("/").replace("https://", "wss://").replace("http://", "ws://")
+    url = f"{base}/ws/terminal" + (f"?session_id={session_id}" if session_id else "")
+    try:
+        async with _ws.connect(url, additional_headers={"Authorization": f"Bearer {token}"}) as remote:
+            async def to_remote():
+                try:
+                    while True:
+                        msg = await websocket.receive()
+                        if msg['type'] == 'websocket.disconnect':
+                            break
+                        if msg.get('bytes'):
+                            await remote.send(msg['bytes'])
+                        elif msg.get('text'):
+                            await remote.send(msg['text'])
+                except Exception:
+                    pass
+                try: await remote.close()
+                except Exception: pass
+            async def to_client():
+                try:
+                    async for msg in remote:
+                        if isinstance(msg, bytes):
+                            await websocket.send_bytes(msg)
+                        else:
+                            await websocket.send_text(msg)
+                except Exception:
+                    pass
+            t1 = asyncio.create_task(to_remote())
+            t2 = asyncio.create_task(to_client())
+            await asyncio.wait([t1, t2], return_when=asyncio.FIRST_COMPLETED)
+            t1.cancel(); t2.cancel()
+    except Exception as e:
+        try: await websocket.send_text(json.dumps({"type": "error", "message": str(e)}))
+        except Exception: pass
+        try: await websocket.close()
+        except Exception: pass
+
+
 @app.websocket("/ws/terminal")
 async def terminal_ws(websocket: WebSocket):
     await websocket.accept()
@@ -1099,6 +1210,11 @@ async def terminal_ws(websocket: WebSocket):
     # Get or create session
     params = dict(websocket.query_params)
     session_id = params.get('session_id', '')
+    node_id = params.get('node_id', 'local')
+
+    if node_id and node_id != 'local':
+        await _proxy_terminal_ws(websocket, node_id, session_id)
+        return
 
     sess = terminal_sessions.get(session_id) if session_id else None
 

@@ -495,7 +495,12 @@
     display: flex; align-items: center;
     justify-content: space-between; flex-shrink: 0;
   }
-  #terminal-header-bar span { font-size: 13px; font-weight: 600; color: var(--muted); }
+  #terminal-node-btn {
+    background: none; border: none; color: var(--muted);
+    font-size: 13px; font-weight: 600; cursor: pointer; padding: 2px 4px;
+    text-align: left; flex: 1;
+  }
+  #terminal-node-btn:hover { color: var(--text); }
   #terminal-close {
     background: none; border: none; color: var(--muted);
     font-size: 16px; cursor: pointer; padding: 2px 6px; line-height: 1;
@@ -784,7 +789,7 @@
 
 <div id="terminal-panel">
   <div id="terminal-header-bar">
-    <span>⌨ 終端機</span>
+    <button id="terminal-node-btn" title="切換節點">⌨ 終端機 · <span id="terminal-node-label">Local</span> ▾</button>
     <button id="terminal-close">✕</button>
   </div>
   <div id="terminal-container"></div>
@@ -869,8 +874,9 @@ function abortCtrl()   { return getSS(currentLocalId).abortCtrl; }
 
 // ── Storage ──
 function loadSessions() {
-  try { sessions = JSON.parse(localStorage.getItem('claude_sessions') || '[]'); }
+  try { sessions = JSON.parse(localStorage.getItem('claude_sessions') || '[]').map(normalizeSession); }
   catch { sessions = []; }
+  loadDeletedImportedKeys();
 }
 let _saveTimer = null;
 function saveSessions(immediate = false) {
@@ -892,8 +898,120 @@ function sessionProvider(sess) {
 function providerLabel(provider) {
   return provider === 'codex' ? 'Codex' : 'Claude';
 }
-function sessionKey(source, sessionId) {
-  return `${source || 'claude'}:${sessionId || ''}`;
+function sessionKey(source, sessionId, nodeId = 'local') {
+  return `${nodeId || 'local'}:${source || 'claude'}:${sessionId || ''}`;
+}
+function importedSessionKey(sess) {
+  return sessionKey(sessionSource(sess), sess && sess.claudeSessionId, (sess && sess.nodeId) || 'local');
+}
+function loadDeletedImportedKeys() {
+  try { localStorage.removeItem('deleted_imported_session_keys'); } catch {}
+}
+function saveDeletedImportedKeys() {
+  return;
+}
+function markImportedSessionRestored(sess) {
+  return;
+}
+function normalizeSession(sess) {
+  if (!sess || typeof sess !== 'object') return createSessionObj();
+  return {
+    ...createSessionObj(sess),
+    ...sess,
+    sessionSource: sess.sessionSource || 'claude',
+    sessionSourceLabel: sess.sessionSourceLabel || providerLabel(sess.sessionSource || 'claude'),
+    provider: sess.provider || sess.sessionSource || 'claude',
+    providerLabel: sess.providerLabel || providerLabel(sess.provider || sess.sessionSource || 'claude'),
+    workdir: sess.workdir || '/home/youruser',
+    nodeId: sess.nodeId || 'local',
+    nodeName: sess.nodeName || (sess.nodeId && sess.nodeId !== 'local' ? sess.nodeId : 'Local'),
+    messagesHtml: typeof sess.messagesHtml === 'string' && sess.messagesHtml ? sess.messagesHtml : EMPTY_HTML,
+    imported: !!sess.imported,
+  };
+}
+async function persistImportedSessions() {
+  const imported = sessions
+    .filter(s => s && s.claudeSessionId && s.imported)
+    .map(s => ({
+      id: s.id,
+      claudeSessionId: s.claudeSessionId,
+      sessionSource: sessionSource(s),
+      sessionSourceLabel: s.sessionSourceLabel || providerLabel(sessionSource(s)),
+      provider: sessionProvider(s),
+      providerLabel: s.providerLabel || providerLabel(sessionProvider(s)),
+      title: s.title || 'Imported',
+      workdir: s.workdir || '/home/youruser',
+      nodeId: s.nodeId || 'local',
+      nodeName: s.nodeName || ((s.nodeId && s.nodeId !== 'local') ? s.nodeId : 'Local'),
+      createdAt: s.createdAt || new Date().toISOString(),
+      updatedAt: s.updatedAt || Date.now(),
+      imported: true,
+    }));
+  try {
+    await fetch('/api/ui/imported-sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessions: imported, deletedKeys: [] }),
+    });
+  } catch {}
+}
+async function loadPersistedImportedSessions() {
+  try {
+    const res = await fetch('/api/ui/imported-sessions');
+    if (!res.ok) return false;
+    const data = await res.json();
+    const saved = Array.isArray(data.sessions) ? data.sessions : [];
+    if (!saved.length) return false;
+    const hadOnlyBlank =
+      sessions.length === 1 &&
+      !sessions[0].claudeSessionId &&
+      sessions[0].title === '新對話' &&
+      sessions[0].messagesHtml === EMPTY_HTML;
+    let changed = false;
+    for (const raw of saved) {
+      const incoming = normalizeSession({ ...raw, imported: true });
+      const key = importedSessionKey(incoming);
+      let existing = sessions.find(s => importedSessionKey(s) === key);
+      if (!existing && incoming.id) existing = sessions.find(s => s.id === incoming.id);
+      if (existing) {
+        existing.imported = true;
+        existing.claudeSessionId = incoming.claudeSessionId;
+        existing.sessionSource = incoming.sessionSource;
+        existing.sessionSourceLabel = incoming.sessionSourceLabel;
+        existing.provider = incoming.provider;
+        existing.providerLabel = incoming.providerLabel;
+        existing.title = existing.title || incoming.title;
+        existing.workdir = existing.workdir || incoming.workdir;
+        existing.nodeId = existing.nodeId || incoming.nodeId;
+        existing.nodeName = existing.nodeName || incoming.nodeName;
+        existing.updatedAt = Math.max(existing.updatedAt || 0, incoming.updatedAt || 0);
+      } else {
+        sessions.unshift(incoming);
+        changed = true;
+      }
+    }
+    if (hadOnlyBlank && sessions.some(s => s.imported)) {
+      sessions = sessions.filter(s => s.imported || s.claudeSessionId || s.messagesHtml !== EMPTY_HTML || s.title !== '新對話');
+      changed = true;
+    }
+    if (!changed) return false;
+    const current = sessions.find(s => s.id === currentLocalId);
+    const next = current || [...sessions].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+    if (next) {
+      currentLocalId = next.id;
+      sessionId = resumableSessionId(next);
+      workdirEl.value = next.workdir || '/home/youruser';
+      messagesEl.innerHTML = next.messagesHtml || EMPTY_HTML;
+      messagesEl.querySelectorAll('.thinking-dots').forEach(el => el.remove());
+      reattachToolListeners();
+    }
+    saveSessions(true);
+    renderSessionList();
+    updateContextUI();
+    return true;
+  } catch {
+    return false;
+  }
 }
 function resumableSessionId(sess) {
   if (!sess || !sess.claudeSessionId) return '';
@@ -959,8 +1077,11 @@ async function refreshSidebarSummaries() {
   try {
     const res = await fetch('/api/sessions');
     const data = await res.json();
-    const existing = new Set(sessions.map(s => sessionKey(sessionSource(s), s.claudeSessionId)).filter(k => !k.endsWith(':')));
-    const importable = (data.sessions || []).filter(s => !existing.has(sessionKey(s.source || 'claude', s.session_id))).length;
+    const existing = new Set(sessions.map(s => importedSessionKey(s)).filter(k => !k.endsWith(':')));
+    const importable = (data.sessions || []).filter(s => {
+      const key = sessionKey(s.source || 'claude', s.session_id, 'local');
+      return !existing.has(key);
+    }).length;
     importMeta.textContent = importable > 0 ? `${importable} 可匯入` : '已同步';
   } catch (_) {
     importMeta.textContent = '讀取失敗';
@@ -1026,8 +1147,11 @@ async function loadImportSessions() {
   try {
     const res = await fetch('/api/sessions');
     const data = await res.json();
-    const existing = new Set(sessions.map(s => sessionKey(sessionSource(s), s.claudeSessionId)).filter(k => !k.endsWith(':')));
-    const newOnes = (data.sessions || []).filter(s => !existing.has(sessionKey(s.source || 'claude', s.session_id)));
+    const existing = new Set(sessions.map(s => importedSessionKey(s)).filter(k => !k.endsWith(':')));
+    const newOnes = (data.sessions || []).filter(s => {
+      const key = sessionKey(s.source || 'claude', s.session_id, 'local');
+      return !existing.has(key);
+    });
     if (newOnes.length === 0) {
       importMeta.textContent = '已同步';
       inner.innerHTML = '<div style="padding:10px 2px;font-size:12px;color:var(--faint);text-align:center">無新 session</div>';
@@ -1056,8 +1180,11 @@ async function importSession(s) {
   sess.providerLabel = providerLabel(sess.provider);
   sess.title = s.last_prompt.slice(0, 40) || 'Imported';
   sess.workdir = s.cwd || sess.workdir;
+  sess.imported = true;
+  markImportedSessionRestored(sess);
   sessions.unshift(sess);
   saveSessions(true);
+  persistImportedSessions();
   currentLocalId = sess.id;
   sessionId = resumableSessionId(sess);
   messagesEl.innerHTML = '<div style="text-align:center;color:var(--faint);font-size:12px;padding:30px 0">載入對話歷史中...</div>';
@@ -1104,6 +1231,7 @@ async function importSession(s) {
     if (messagesEl.children.length === 0) messagesEl.innerHTML = EMPTY_HTML;
     sess.messagesHtml = messagesEl.innerHTML;
     saveSessions(true);
+    persistImportedSessions();
     updateContextUI();
     scrollBottom();
   } catch(e) {
@@ -1151,12 +1279,13 @@ async function _fetchRemoteNodeSessions(node, innerEl) {
     const existingMap = new Map(
       sessions
         .filter(s => s.claudeSessionId)
-        .map(s => [sessionKey(sessionSource(s), s.claudeSessionId), s.id])
+        .map(s => [importedSessionKey(s), s.id])
     );
     innerEl.innerHTML = '';
     const now = new Date();
     for (const s of all) {
-      const localId = existingMap.get(sessionKey(s.source || 'claude', s.session_id));
+      const key = sessionKey(s.source || 'claude', s.session_id, node.id);
+      const localId = existingMap.get(key);
       const cwdMeta = s.cwd ? s.cwd.split('/').slice(-2).join('/') : null;
       if (localId) {
         innerEl.appendChild(_makeImportItem(s, now, () => { switchSession(localId); closeSidebar(); }, cwdMeta, true));
@@ -1182,8 +1311,11 @@ async function importRemoteSession(node, s) {
   sess.nodeId = node.id;
   sess.nodeName = node.name;
   sess.workdir = s.cwd || sess.workdir;
+  sess.imported = true;
+  markImportedSessionRestored(sess);
   sessions.unshift(sess);
   saveSessions(true);
+  persistImportedSessions();
   currentLocalId = sess.id;
   sessionId = resumableSessionId(sess);
   workdirEl.value = sess.workdir;
@@ -1232,6 +1364,7 @@ async function importRemoteSession(node, s) {
     if (messagesEl.children.length === 0) messagesEl.innerHTML = EMPTY_HTML;
     sess.messagesHtml = messagesEl.innerHTML;
     saveSessions(true);
+    persistImportedSessions();
     updateContextUI();
     scrollBottom();
   } catch(e) {
@@ -1309,6 +1442,7 @@ function createSessionObj(overrides = {}) {
     updatedAt: Date.now(),
     messagesHtml: EMPTY_HTML,
     activeTaskId: null,
+    imported: false,
     ...overrides,
   };
 }
@@ -1389,8 +1523,11 @@ function switchSession(id) {
 function deleteSession(id) {
   const idx = sessions.findIndex(s => s.id === id);
   if (idx === -1) return;
+  const deletedSess = sessions[idx];
+  const wasImported = !!deletedSess.imported;
   sessions.splice(idx, 1);
   saveSessions(true);
+  if (wasImported) persistImportedSessions();
   if (id === currentLocalId) {
     if (sessions.length > 0) { switchSession(sessions[0].id); return; }
     const sess = createSessionObj();
@@ -1741,7 +1878,8 @@ async function streamTask(taskId, bubble, localId) {
 // ── Send ──
 async function send() {
   const msg = promptEl.value.trim();
-  if (!msg || running()) return;
+  if (!msg) return;
+  if (running()) return;
 
   promptEl.value = "";
   promptEl.style.height = "auto";
@@ -1815,13 +1953,23 @@ if (sessions.length === 0) {
 renderSessionList();
 updateContextUI();
 
-// ── On page load: if current session has a pending activeTaskId, reconnect ──
-setTimeout(reconnectIfNeeded, 300);
+// ── Restore persisted imported-session refs, then refresh from disk history ──
+(async function bootstrapSessions() {
+  const restored = await loadPersistedImportedSessions();
+  const hasImported = sessions.some(s => s.imported && s.claudeSessionId);
+  if (hasImported) persistImportedSessions();
 
-// ── Refresh already-imported sessions on page load ──
-(async function refreshImportedSessions() {
+  // On page load: if current session has a pending activeTaskId, reconnect.
+  setTimeout(reconnectIfNeeded, 300);
+
   const imported = sessions.filter(s => s.claudeSessionId);
-  if (!imported.length) return;
+  if (!imported.length) {
+    if (restored) {
+      updateUIForSession(currentLocalId);
+      setTimeout(() => scrollBottom(), 50);
+    }
+    return;
+  }
   let changed = false;
   await Promise.all(imported.map(async sess => {
     try {
@@ -1893,10 +2041,11 @@ setTimeout(reconnectIfNeeded, 300);
     } catch {}
   }));
   if (changed) { saveSessions(true); renderSessionList(); }
+  if (restored) {
+    updateUIForSession(currentLocalId);
+    setTimeout(() => scrollBottom(), 50);
+  }
 })();
-
-// ── Reconnect active task on page load ──
-reconnectIfNeeded();
 
 // ── Restore empty bubbles from session history (runs after reconnect attempt) ──
 async function restoreEmptyBubbles() {
@@ -2059,8 +2208,55 @@ let term = null;
 let termWs = null;
 let fitAddon = null;
 let termSessionId = localStorage.getItem('term_session_id') || '';
+let termNodeId = 'local';
+let termNodeLabel = 'Local';
 
-function openTerminal() {
+function closeTerminal() {
+  document.getElementById('terminal-panel').classList.remove('open');
+}
+
+async function _pickTerminalNode() {
+  let nodes = [];
+  try {
+    const res = await fetch('/api/nodes');
+    nodes = (await res.json()).nodes || [];
+  } catch(_) { return null; }
+  if (nodes.length <= 1) return nodes[0] || { id: 'local', name: 'Local' };
+
+  return new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:60;display:flex;align-items:flex-end;justify-content:center';
+    const sheet = document.createElement('div');
+    sheet.style.cssText = 'background:var(--surface);border-radius:16px 16px 0 0;width:100%;max-width:480px;padding:16px;display:flex;flex-direction:column;gap:8px';
+    sheet.innerHTML = '<div style="font-size:13px;font-weight:700;color:var(--muted);padding:0 4px 6px">選擇終端機節點</div>';
+    for (const n of nodes) {
+      const offline = n.status === 'offline';
+      const btn = document.createElement('button');
+      btn.style.cssText = `background:${n.id===termNodeId?'rgba(88,166,255,.12)':'rgba(255,255,255,.04)'};border:1px solid ${n.id===termNodeId?'rgba(88,166,255,.3)':'rgba(255,255,255,.08)'};color:${offline?'var(--faint)':'var(--text)'};border-radius:10px;padding:12px 14px;text-align:left;cursor:${offline?'default':'pointer'};font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px`;
+      btn.innerHTML = `<span style="width:8px;height:8px;border-radius:50%;background:${offline?'var(--faint)':'#3fb950'};flex-shrink:0"></span>${escHtml(n.name)}${offline?' <span style="font-size:11px;color:var(--faint);font-weight:400">離線</span>':''}`;
+      if (!offline) btn.addEventListener('click', () => { document.body.removeChild(overlay); resolve(n); });
+      sheet.appendChild(btn);
+    }
+    overlay.addEventListener('click', e => { if (e.target === overlay) { document.body.removeChild(overlay); resolve(null); } });
+    overlay.appendChild(sheet);
+    document.body.appendChild(overlay);
+  });
+}
+
+async function openTerminal() {
+  const selected = await _pickTerminalNode();
+  if (!selected) return;
+
+  if (selected.id !== termNodeId) {
+    if (termWs) { termWs.onclose = null; termWs.close(); termWs = null; }
+    termNodeId = selected.id;
+    termNodeLabel = selected.name;
+    termSessionId = '';
+    localStorage.removeItem('term_session_id');
+    document.getElementById('terminal-node-label').textContent = termNodeLabel;
+    if (term) term.clear();
+  }
+
   document.getElementById('terminal-panel').classList.add('open');
 
   if (!term) {
@@ -2091,8 +2287,18 @@ function openTerminal() {
   }
 }
 
-function closeTerminal() {
-  document.getElementById('terminal-panel').classList.remove('open');
+async function switchTerminalNode() {
+  const selected = await _pickTerminalNode();
+  if (!selected || selected.id === termNodeId) return;
+
+  if (termWs) { termWs.onclose = null; termWs.close(); termWs = null; }
+  termNodeId = selected.id;
+  termNodeLabel = selected.name;
+  termSessionId = '';
+  localStorage.removeItem('term_session_id');
+  document.getElementById('terminal-node-label').textContent = termNodeLabel;
+  if (term) term.clear();
+  connectTerminal();
 }
 
 function sendResize() {
@@ -2103,7 +2309,11 @@ function sendResize() {
 
 function connectTerminal() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const url = `${proto}//${location.host}/ws/terminal${termSessionId ? '?session_id=' + termSessionId : ''}`;
+  const params = new URLSearchParams();
+  if (termSessionId) params.set('session_id', termSessionId);
+  if (termNodeId && termNodeId !== 'local') params.set('node_id', termNodeId);
+  const qs = params.toString();
+  const url = `${proto}//${location.host}/ws/terminal${qs ? '?' + qs : ''}`;
   termWs = new WebSocket(url);
   termWs.binaryType = 'arraybuffer';
 
@@ -2392,6 +2602,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js');
 }
 document.getElementById("terminal-close").addEventListener("click", closeTerminal);
+document.getElementById("terminal-node-btn").addEventListener("click", switchTerminalNode);
 document.getElementById("sidebar-close").addEventListener("click", closeSidebar);
 document.getElementById("sidebar-overlay").addEventListener("click", closeSidebar);
 document.getElementById("sidebar-new-btn").addEventListener("click", newSession);
