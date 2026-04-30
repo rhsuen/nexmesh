@@ -71,18 +71,17 @@
   #sidebar-header-copy { flex: 1; min-width: 0; }
   #sidebar-header h2 { font-size: 18px; font-weight: 700; }
   #sidebar-header p { margin-top: 4px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  #sidebar-new-btn {
+    padding: 9px 14px; background: linear-gradient(180deg, rgba(88,166,255,.18), rgba(88,166,255,.1));
+    color: #d8e7ff; border: 1px solid rgba(88,166,255,.22); border-radius: 999px; cursor: pointer;
+    font-size: 13px; font-weight: 700; flex-shrink: 0;
+  }
+  #sidebar-new-btn:hover { color: #fff; border-color: rgba(88,166,255,.38); }
   #sidebar-close {
     background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); color: var(--muted);
     font-size: 18px; cursor: pointer; padding: 6px 10px; line-height: 1; border-radius: 999px;
   }
   #sidebar-close:hover { color: var(--text); }
-  #sidebar-new-btn {
-    padding: 10px 14px; background: linear-gradient(180deg, #2f81f7, #1f6feb);
-    color: #fff; border: none; border-radius: 999px; cursor: pointer;
-    font-size: 13px; font-weight: 700; flex-shrink: 0;
-    box-shadow: 0 10px 24px rgba(31,111,235,.28);
-  }
-  #sidebar-new-btn:hover { filter: brightness(1.05); }
   .sidebar-section-title {
     padding: 0 16px 8px; font-size: 11px; font-weight: 700; color: var(--faint);
     letter-spacing: .1em; text-transform: uppercase; flex-shrink: 0;
@@ -252,22 +251,16 @@
 
   /* ── Header ── */
   header {
-    padding: 12px 16px 10px; border-bottom: 1px solid var(--border);
+    padding: 12px 16px 8px; border-bottom: 1px solid var(--border);
     background:
       radial-gradient(circle at top left, rgba(88,166,255,.16), transparent 36%),
       linear-gradient(180deg, rgba(240,136,62,.08), rgba(22,27,34,.96));
     display: flex; align-items: center; gap: 10px; flex-shrink: 0;
   }
-  #sidebar-btn {
-    background: rgba(255,255,255,.04); border: 1px solid var(--border2); color: var(--text);
-    font-size: 13px; cursor: pointer; padding: 8px 12px;
-    border-radius: 999px; flex-shrink: 0; line-height: 1; font-weight: 600;
-  }
-  #sidebar-btn:hover { background: rgba(255,255,255,.08); }
   #header-copy { min-width: 0; flex: 1; }
-  #header-copy h1 { font-size: 17px; font-weight: 700; color: #f6f8fa; }
+  #header-copy h1 { font-size: 18px; font-weight: 700; color: #f6f8fa; letter-spacing: .01em; }
   #header-subtitle {
-    margin-top: 2px; font-size: 12px; color: var(--muted);
+    margin-top: 3px; font-size: 12px; color: var(--muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   #status {
@@ -287,28 +280,17 @@
 
   /* ── Context bar ── */
   #context-bar {
-    display: flex; gap: 8px; overflow-x: auto; padding: 10px 12px;
-    border-bottom: 1px solid rgba(255,255,255,.06);
-    background: linear-gradient(180deg, rgba(20,26,34,.95), rgba(16,21,29,.86));
+    display: flex; align-items: center; gap: 8px; overflow-x: hidden; padding: 8px 16px 10px;
+    border-bottom: 1px solid rgba(255,255,255,.05);
+    background: rgba(16,21,29,.48);
     backdrop-filter: blur(12px);
-    flex-shrink: 0; -webkit-overflow-scrolling: touch;
+    flex-shrink: 0;
   }
-  .context-chip {
-    border: 1px solid rgba(255,255,255,.07); background: rgba(255,255,255,.03); color: var(--text);
-    border-radius: 14px; min-width: 0; padding: 9px 12px; text-align: left; cursor: pointer;
-    display: flex; flex-direction: column; gap: 2px; flex-shrink: 0;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.02);
+  #context-summary {
+    min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: 13px; color: var(--text); font-weight: 600; letter-spacing: .01em;
   }
-  .context-chip:hover { background: rgba(255,255,255,.06); }
-  .context-chip.is-static { cursor: default; }
-  .context-chip.is-static:hover { background: rgba(255,255,255,.03); }
-  .context-chip-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
-  .context-chip-value {
-    font-size: 12px; color: var(--text); font-weight: 600; line-height: 1.3;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px;
-  }
-  #session-chip { min-width: 150px; flex: 1; }
-  #session-chip .context-chip-value { max-width: none; }
+  #context-summary .muted { color: var(--muted); font-weight: 500; }
   #workdir {
     position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none;
   }
@@ -422,14 +404,6 @@
     backdrop-filter: blur(16px);
     display: flex; flex-direction: column; gap: 10px; flex-shrink: 0;
   }
-  #composer-meta {
-    font-size: 11px; color: var(--muted); line-height: 1.45;
-    display: flex; align-items: center; gap: 6px; min-height: 16px;
-  }
-  #composer-meta::before {
-    content: ''; width: 6px; height: 6px; border-radius: 50%;
-    background: rgba(88,166,255,.8); flex-shrink: 0;
-  }
   #quick-actions {
     display: flex; gap: 8px; overflow-x: auto;
     -webkit-overflow-scrolling: touch;
@@ -453,14 +427,32 @@
   #prompt:focus { outline: none; border-color: var(--accent); }
   #prompt::placeholder { color: var(--faint); }
   .btn {
-    border: none; border-radius: 50%; width: 42px; height: 42px;
+    border: 1px solid rgba(255,255,255,.08); border-radius: 50%; width: 42px; height: 42px;
     display: flex; align-items: center; justify-content: center;
-    cursor: pointer; flex-shrink: 0; font-size: 18px; transition: background .15s;
+    cursor: pointer; flex-shrink: 0; font-size: 18px; transition: background .15s, border-color .15s, color .15s, transform .15s;
   }
-  #send-btn { background: var(--green); color: #fff; }
-  #send-btn:hover { background: var(--green2); }
-  #send-btn.stop { background: var(--red); font-size: 14px; }
-  #send-btn.stop:hover { background: #da3633; }
+  #send-btn {
+    background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.04));
+    color: var(--text);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.03);
+  }
+  #send-btn:hover {
+    border-color: rgba(88,166,255,.35);
+    background: linear-gradient(180deg, rgba(88,166,255,.14), rgba(255,255,255,.05));
+    color: #fff;
+    transform: translateY(-1px);
+  }
+  #send-btn.stop {
+    background: linear-gradient(180deg, rgba(248,81,73,.18), rgba(248,81,73,.1));
+    border-color: rgba(248,81,73,.32);
+    color: #ffb4af;
+    font-size: 14px;
+  }
+  #send-btn.stop:hover {
+    background: linear-gradient(180deg, rgba(248,81,73,.26), rgba(248,81,73,.14));
+    border-color: rgba(248,81,73,.5);
+    color: #fff;
+  }
   #new-btn { background: var(--border2); color: var(--muted); font-size: 14px; }
   #new-btn:hover { background: var(--border); color: var(--text); }
 
@@ -516,103 +508,27 @@
   #terminal-container .xterm { height: 100%; }
   #terminal-container .xterm-screen { height: 100%; }
 
-  /* ── File browser ── */
-  /* ── Sidebar tools section ── */
-  #tools-section {
-    flex-shrink: 0; padding: 0 12px 14px;
-    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  /* ── Termux-style extra keys row ── */
+  #term-keys {
+    display: flex; flex-direction: row; overflow-x: auto;
+    background: #090c10; border-top: 1px solid rgba(255,255,255,.06);
+    padding: 5px 6px; gap: 5px; flex-shrink: 0;
+    -webkit-overflow-scrolling: touch; scrollbar-width: none;
   }
-  .sidebar-tool-btn {
-    width: 100%; min-height: 56px; padding: 0 14px;
-    background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.05); color: var(--text);
-    cursor: pointer; display: flex; align-items: center; gap: 10px;
-    border-radius: 16px; font-size: 14px; text-align: left;
-    -webkit-tap-highlight-color: transparent;
-    transition: background .15s;
+  #term-keys::-webkit-scrollbar { display: none; }
+  .tkey {
+    background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1);
+    color: #c9d1d9; font-size: 12px; font-weight: 600; font-family: monospace;
+    padding: 0 11px; height: 34px; border-radius: 6px; line-height: 34px;
+    cursor: pointer; flex-shrink: 0; white-space: nowrap;
+    -webkit-tap-highlight-color: transparent; user-select: none;
+    transition: background .1s, border-color .1s, color .1s;
   }
-  .sidebar-tool-btn:hover { background: rgba(255,255,255,.06); }
-  .sidebar-tool-btn:active { background: rgba(255,255,255,.1); }
-  .sidebar-tool-btn .tool-icon { font-size: 16px; opacity: .8; }
-  .sidebar-tool-btn .tool-label { flex: 1; }
-  .sidebar-tool-btn .tool-arrow { color: var(--faint); font-size: 18px; line-height: 1; }
-  .sidebar-tool-btn.active { color: var(--accent); }
-
-  #files-panel {
-    position: fixed; inset: 0;
-    background: var(--surface);
-    display: flex; flex-direction: column;
-    z-index: 20; transform: translateX(100%);
-    transition: transform .25s ease;
-  }
-  #files-panel.open { transform: translateX(0); }
-
-  #files-header {
-    padding: 10px 12px; background: var(--surface);
-    border-bottom: 1px solid var(--border);
-    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
-  }
-  #files-header span { font-size: 13px; font-weight: 600; color: var(--muted); flex: 1; }
-  #files-close {
-    background: none; border: none; color: var(--muted);
-    font-size: 16px; cursor: pointer; padding: 2px 6px; line-height: 1;
-  }
-  #files-close:hover { color: var(--text); }
-
-  #files-path {
-    padding: 6px 12px; font-size: 11px; font-family: monospace;
-    color: var(--faint); background: var(--bg);
-    border-bottom: 1px solid var(--border); flex-shrink: 0;
-    display: flex; align-items: center; gap: 6px; overflow: hidden;
-  }
-  #files-path-back {
-    background: none; border: none; color: var(--accent);
-    cursor: pointer; font-size: 14px; padding: 0; flex-shrink: 0;
-  }
-  #files-path-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-  #files-show-hidden {
-    padding: 4px 12px; font-size: 11px; color: var(--faint);
-    background: var(--bg); border-bottom: 1px solid var(--border);
-    display: flex; align-items: center; gap: 6px; flex-shrink: 0; cursor: pointer;
-    user-select: none;
-  }
-  #files-show-hidden:hover { color: var(--muted); }
-
-  #files-list {
-    flex: 1; overflow-y: auto;
-    display: flex; flex-direction: column;
-  }
-  .file-entry {
-    padding: 8px 12px; display: flex; align-items: center;
-    gap: 8px; cursor: pointer; border-bottom: 1px solid var(--border);
-    transition: background .1s;
-  }
-  .file-entry:hover { background: var(--bg); }
-  .file-icon { font-size: 14px; flex-shrink: 0; width: 18px; text-align: center; }
-  .file-info { flex: 1; min-width: 0; }
-  .file-name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .file-name.hidden { color: var(--faint); }
-  .file-meta { font-size: 11px; color: var(--faint); margin-top: 1px; }
-
-  #files-preview {
-    position: absolute; inset: 0; background: var(--surface);
-    display: flex; flex-direction: column; transform: translateX(100%);
-    transition: transform .2s ease;
-  }
-  #files-preview.open { transform: translateX(0); }
-  #files-preview-header {
-    padding: 8px 12px; border-bottom: 1px solid var(--border);
-    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
-  }
-  #files-preview-back {
-    background: none; border: none; color: var(--accent);
-    cursor: pointer; font-size: 14px; padding: 0; flex-shrink: 0;
-  }
-  #files-preview-name { font-size: 13px; font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #files-preview-content {
-    flex: 1; overflow: auto; padding: 12px;
-    font-family: monospace; font-size: 12px; line-height: 1.5;
-    white-space: pre; color: var(--text); background: var(--bg);
+  .tkey:active { background: rgba(255,255,255,.18); }
+  .tkey-mod { color: var(--muted); }
+  .tkey-mod.active {
+    background: rgba(88,166,255,.18); border-color: rgba(88,166,255,.45);
+    color: #79c0ff; box-shadow: 0 0 0 2px rgba(88,166,255,.12);
   }
 
   /* ── Workdir picker modal ── */
@@ -851,47 +767,17 @@
     </div>
   </div>
   <div id="remote-sessions-section"></div>
-  <div class="sidebar-section-title">工具</div>
-  <div id="tools-section">
-    <button id="sidebar-terminal-btn" class="sidebar-tool-btn">
-      <span class="tool-icon">⌨</span>
-      <span class="tool-label">終端機</span>
-      <span class="tool-arrow">›</span>
-    </button>
-    <button id="sidebar-files-btn" class="sidebar-tool-btn">
-      <span class="tool-icon">📁</span>
-      <span class="tool-label">檔案瀏覽器</span>
-      <span class="tool-arrow">›</span>
-    </button>
-  </div>
 </div>
 
 <header>
-  <button id="sidebar-btn">對話</button>
   <div id="header-copy">
     <h1>Nexus</h1>
-    <div id="header-subtitle">手機優先的任務介面</div>
   </div>
   <span id="status">待機中</span>
 </header>
 
-<div id="context-bar">
-  <button id="session-chip" class="context-chip" title="打開對話列表">
-    <span class="context-chip-label">目前對話</span>
-    <span class="context-chip-value">新對話</span>
-  </button>
-  <div id="provider-chip" class="context-chip is-static" title="此對話綁定的引擎">
-    <span class="context-chip-label">引擎</span>
-    <span class="context-chip-value">Claude</span>
-  </div>
-  <button id="node-chip" class="context-chip" title="切換執行節點">
-    <span class="context-chip-label">節點</span>
-    <span class="context-chip-value">Local</span>
-  </button>
-  <button id="workdir-chip" class="context-chip" title="更改目錄">
-    <span class="context-chip-label">目錄</span>
-    <span class="context-chip-value">~</span>
-  </button>
+<div id="context-bar" style="display:none">
+  <div id="context-summary"></div>
 </div>
 
 <input id="workdir" type="text" value="/home/youruser" readonly spellcheck="false" autocomplete="off">
@@ -902,27 +788,25 @@
     <button id="terminal-close">✕</button>
   </div>
   <div id="terminal-container"></div>
-</div>
-
-<div id="files-panel">
-  <div id="files-header">
-    <span>📁 檔案瀏覽器</span>
-    <button id="files-close">✕</button>
-  </div>
-  <div id="files-path">
-    <button id="files-path-back">‹</button>
-    <span id="files-path-text">/home/youruser</span>
-  </div>
-  <div id="files-show-hidden">
-    <input type="checkbox" id="files-hidden-chk"> 顯示隱藏檔案
-  </div>
-  <div id="files-list"></div>
-  <div id="files-preview">
-    <div id="files-preview-header">
-      <button id="files-preview-back">‹ 返回</button>
-      <span id="files-preview-name"></span>
-    </div>
-    <pre id="files-preview-content"></pre>
+  <div id="term-keys">
+    <button class="tkey tkey-mod" id="tkey-ctrl">CTRL</button>
+    <button class="tkey tkey-mod" id="tkey-alt">ALT</button>
+    <button class="tkey" data-tkey="ESC">ESC</button>
+    <button class="tkey" data-tkey="TAB">TAB</button>
+    <button class="tkey" data-tkey="UP">↑</button>
+    <button class="tkey" data-tkey="DOWN">↓</button>
+    <button class="tkey" data-tkey="LEFT">←</button>
+    <button class="tkey" data-tkey="RIGHT">→</button>
+    <button class="tkey" data-tkey="HOME">HOME</button>
+    <button class="tkey" data-tkey="END">END</button>
+    <button class="tkey" data-tkey="DEL">DEL</button>
+    <button class="tkey" data-tkey="PGUP">PGUP</button>
+    <button class="tkey" data-tkey="PGDN">PGDN</button>
+    <button class="tkey" data-tkey="|">|</button>
+    <button class="tkey" data-tkey="~">~</button>
+    <button class="tkey" data-tkey="-">-</button>
+    <button class="tkey" data-tkey="/">/</button>
+    <button class="tkey" data-tkey="_">_</button>
   </div>
 </div>
 
@@ -930,8 +814,7 @@
 
 <div id="input-area">
   <div id="quick-actions">
-    <button class="quick-btn" id="new-btn" title="新對話">＋ 新對話</button>
-    <button class="quick-btn" id="history-btn" title="對話列表">◌ 對話列表</button>
+    <button class="quick-btn" id="new-btn" title="對話列表">◌ 對話</button>
     <button class="quick-btn" id="files-btn" title="檔案瀏覽器">⌘ 檔案</button>
     <button class="quick-btn" id="terminal-btn" title="終端機">⌁ 終端機</button>
   </div>
@@ -939,7 +822,6 @@
     <textarea id="prompt" placeholder="描述你要做的事..." rows="1"></textarea>
     <button class="btn" id="send-btn" title="送出">▶</button>
   </div>
-  <div id="composer-meta">目前使用本機節點與預設目錄</div>
 </div>
 
 <script>
@@ -963,11 +845,7 @@ const sendBtn       = document.getElementById("send-btn");
 const statusEl      = document.getElementById("status");
 const workdirEl     = document.getElementById("workdir");
 const sessionListEl = document.getElementById("session-list");
-const sessionChipEl = document.getElementById("session-chip");
-const providerChipEl = document.getElementById("provider-chip");
-const nodeChipEl    = document.getElementById("node-chip");
-const workdirChipEl = document.getElementById("workdir-chip");
-const composerMetaEl = document.getElementById("composer-meta");
+const contextSummaryEl = document.getElementById("context-summary");
 
 let sessions = [];
 let currentLocalId = null;
@@ -1045,16 +923,10 @@ function pathLabel(path) {
 function updateContextUI() {
   const sess = getCurrentSession();
   const title = sess ? shortTitle(sess.title) : '新對話';
-  const nodeName = sess ? (sess.nodeName || (sess.nodeId === 'local' ? 'Local' : sess.nodeId || 'Local')) : 'Local';
-  const workdir = sess ? (sess.workdir || '/home/youruser') : '/home/youruser';
-  const sourceLabel = sess ? ((sess.sessionSourceLabel || providerLabel(sessionSource(sess)))) : 'Claude';
   const engineLabel = sess ? (sess.providerLabel || providerLabel(sessionProvider(sess))) : 'Claude';
-  sessionChipEl.querySelector('.context-chip-value').textContent = title;
-  providerChipEl.querySelector('.context-chip-value').textContent = engineLabel;
-  nodeChipEl.querySelector('.context-chip-value').textContent = nodeName;
-  workdirChipEl.querySelector('.context-chip-value').textContent = pathLabel(workdir);
-  workdirChipEl.title = workdir;
-  composerMetaEl.textContent = `目前在 ${nodeName} · ${workdir.replace('/home/youruser', '~')} · ${engineLabel} 執行 · ${sourceLabel} 歷史`;
+  const workdir = sess ? (sess.workdir || '/home/youruser') : '/home/youruser';
+  contextSummaryEl.textContent = `${title} · ${engineLabel} · ${pathLabel(workdir)}`;
+  contextSummaryEl.title = `${title} · ${engineLabel} · ${workdir}`;
 }
 function saveSessionMessages(localId, touchTime) {
   const sess = sessions.find(s => s.id === localId);
@@ -1442,6 +1314,23 @@ function createSessionObj(overrides = {}) {
 }
 async function newSession() {
   const current = getCurrentSession();
+  let nodes = [];
+  try {
+    const res = await fetch('/api/nodes');
+    if (!res.ok) return;
+    const data = await res.json();
+    nodes = data.nodes || [];
+  } catch(_) {
+    return;
+  }
+
+  let selectedNode;
+  try {
+    selectedNode = await openNodeModal(nodes);
+  } catch(_) {
+    return;
+  }
+
   const defaultProvider = current ? sessionProvider(current) : 'claude';
   let selected;
   try {
@@ -1457,8 +1346,8 @@ async function newSession() {
   saveCurrentMessages();
   const sess = createSessionObj({
     workdir: current ? (current.workdir || '/home/youruser') : '/home/youruser',
-    nodeId: current ? (current.nodeId || 'local') : 'local',
-    nodeName: current ? (current.nodeName || (current.nodeId === 'local' ? 'Local' : current.nodeId || 'Local')) : 'Local',
+    nodeId: selectedNode.id,
+    nodeName: selectedNode.name,
     sessionSource: selected.id,
     sessionSourceLabel: selected.name,
     provider: selected.id,
@@ -2173,7 +2062,6 @@ let termSessionId = localStorage.getItem('term_session_id') || '';
 
 function openTerminal() {
   document.getElementById('terminal-panel').classList.add('open');
-  document.getElementById('sidebar-terminal-btn').classList.add('active');
 
   if (!term) {
     term = new Terminal({
@@ -2205,7 +2093,6 @@ function openTerminal() {
 
 function closeTerminal() {
   document.getElementById('terminal-panel').classList.remove('open');
-  document.getElementById('sidebar-terminal-btn').classList.remove('active');
 }
 
 function sendResize() {
@@ -2245,12 +2132,62 @@ function connectTerminal() {
   if (!term._dataHandlerSet) {
     term._dataHandlerSet = true;
     term.onData(data => {
-      if (termWs && termWs.readyState === WebSocket.OPEN) {
-        termWs.send(new TextEncoder().encode(data));
+      let out = data;
+      if (termCtrl && out.length === 1) {
+        const c = out.toLowerCase().charCodeAt(0);
+        if (c >= 97 && c <= 122) out = String.fromCharCode(c - 96);
+        termCtrl = false; _termModUI();
+      } else if (termAlt && out.length === 1) {
+        out = '\x1b' + out;
+        termAlt = false; _termModUI();
       }
+      if (termWs && termWs.readyState === WebSocket.OPEN)
+        termWs.send(new TextEncoder().encode(out));
     });
   }
 }
+
+// ── Termux extra keys ──
+let termCtrl = false, termAlt = false;
+const TKEY_SEQ = {
+  ESC:'\x1b', TAB:'\t',
+  UP:'\x1b[A', DOWN:'\x1b[B', RIGHT:'\x1b[C', LEFT:'\x1b[D',
+  HOME:'\x1b[H', END:'\x1b[F', DEL:'\x1b[3~', PGUP:'\x1b[5~', PGDN:'\x1b[6~',
+};
+
+function _termModUI() {
+  document.getElementById('tkey-ctrl').classList.toggle('active', termCtrl);
+  document.getElementById('tkey-alt').classList.toggle('active', termAlt);
+}
+
+function _termSend(seq) {
+  if (termWs && termWs.readyState === WebSocket.OPEN)
+    termWs.send(new TextEncoder().encode(seq));
+  if (term) term.focus();
+}
+
+function _termKey(name) {
+  let seq = TKEY_SEQ[name] ?? name;
+  if (termAlt)  { seq = '\x1b' + seq; termAlt = false; _termModUI(); }
+  if (termCtrl && seq.length === 1) {
+    const c = seq.toLowerCase().charCodeAt(0);
+    if (c >= 97 && c <= 122) seq = String.fromCharCode(c - 96);
+    termCtrl = false; _termModUI();
+  }
+  _termSend(seq);
+}
+
+document.getElementById('tkey-ctrl').addEventListener('click', () => {
+  termCtrl = !termCtrl; if (termCtrl) termAlt = false; _termModUI();
+  if (term) term.focus();
+});
+document.getElementById('tkey-alt').addEventListener('click', () => {
+  termAlt = !termAlt; if (termAlt) termCtrl = false; _termModUI();
+  if (term) term.focus();
+});
+document.querySelectorAll('.tkey[data-tkey]').forEach(btn =>
+  btn.addEventListener('click', () => _termKey(btn.dataset.tkey))
+);
 
 // ── Node selection modal ──
 function openNodeModal(nodes) {
@@ -2450,123 +2387,16 @@ function openWorkdirModal(nodeId) {
   });
 }
 
-// ── File browser ──
-let filesCurPath = '/home/youruser';
-let filesShowHidden = false;
-
-async function openFiles() {
-  document.getElementById('files-panel').classList.add('open');
-  document.getElementById('sidebar-files-btn').classList.add('active');
-  const sess = getCurrentSession();
-  if (sess && sess.workdir) filesCurPath = sess.workdir;
-  await loadFiles(filesCurPath);
-}
-function closeFiles() {
-  document.getElementById('files-panel').classList.remove('open');
-  document.getElementById('sidebar-files-btn').classList.remove('active');
-}
-
-async function loadFiles(path) {
-  filesCurPath = path;
-  document.getElementById('files-path-text').textContent = path;
-  document.getElementById('files-path-back').style.visibility =
-    path === '/home/youruser' ? 'hidden' : 'visible';
-
-  const res = await fetch('/api/files?path=' + encodeURIComponent(path)).catch(() => null);
-  if (!res) return;
-  const data = await res.json();
-
-  const list = document.getElementById('files-list');
-  list.innerHTML = '';
-  const entries = data.entries.filter(e => filesShowHidden || !e.hidden);
-  if (!entries.length) {
-    list.innerHTML = '<div style="padding:20px;text-align:center;color:var(--faint);font-size:12px">空資料夾</div>';
-    return;
-  }
-  for (const e of entries) {
-    const row = document.createElement('div');
-    row.className = 'file-entry';
-    const size = e.size != null ? formatSize(e.size) : '';
-    const date = new Date(e.modified * 1000).toLocaleDateString('zh-TW');
-    row.innerHTML = `
-      <span class="file-icon">${e.type === 'dir' ? '📂' : fileIcon(e.name)}</span>
-      <div class="file-info">
-        <div class="file-name${e.hidden ? ' hidden' : ''}">${escHtml(e.name)}</div>
-        <div class="file-meta">${size ? size + ' · ' : ''}${date}</div>
-      </div>
-    `;
-    if (e.type === 'dir') {
-      row.addEventListener('click', () => loadFiles(filesCurPath + '/' + e.name));
-    } else {
-      row.addEventListener('click', () => previewFile(filesCurPath + '/' + e.name, e.name));
-    }
-    list.appendChild(row);
-  }
-}
-
-async function previewFile(path, name) {
-  document.getElementById('files-preview-name').textContent = name;
-  document.getElementById('files-preview-content').textContent = '載入中...';
-  document.getElementById('files-preview').classList.add('open');
-
-  const res = await fetch('/api/file/content?path=' + encodeURIComponent(path)).catch(() => null);
-  if (!res) { document.getElementById('files-preview-content').textContent = '載入失敗'; return; }
-  const data = await res.json();
-  document.getElementById('files-preview-content').textContent =
-    data.error ? '錯誤：' + data.error : (data.content || '（空檔案）');
-}
-
-function formatSize(bytes) {
-  if (bytes < 1024) return bytes + ' B';
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-  return (bytes / 1024 / 1024).toFixed(1) + ' MB';
-}
-
-function fileIcon(name) {
-  const ext = name.split('.').pop().toLowerCase();
-  const icons = { py:'🐍', js:'📜', ts:'📜', json:'📋', md:'📝', txt:'📄',
-    html:'🌐', css:'🎨', sh:'⚙️', yml:'📋', yaml:'📋', png:'🖼️',
-    jpg:'🖼️', jpeg:'🖼️', gif:'🖼️', pdf:'📕', zip:'📦', tar:'📦', gz:'📦' };
-  return icons[ext] || '📄';
-}
-
-document.getElementById('files-close').addEventListener('click', closeFiles);
-document.getElementById('files-path-back').addEventListener('click', () => {
-  const parent = filesCurPath.split('/').slice(0, -1).join('/') || '/home/youruser';
-  loadFiles(parent.startsWith('/home/youruser') ? parent : '/home/youruser');
-});
-document.getElementById('files-preview-back').addEventListener('click', () => {
-  document.getElementById('files-preview').classList.remove('open');
-});
-document.getElementById('files-hidden-chk').addEventListener('change', e => {
-  filesShowHidden = e.target.checked;
-  loadFiles(filesCurPath);
-});
-
-async function changeCurrentNode() {
-  try {
-    const res = await fetch('/api/nodes');
-    if (!res.ok) return;
-    const data = await res.json();
-    const nodes = data.nodes || [];
-    if (!nodes.length) return;
-    const selected = await openNodeModal(nodes);
-    const sess = getCurrentSession();
-    if (!sess) return;
-    sess.nodeId = selected.id;
-    sess.nodeName = selected.name;
-    saveSessions(true);
-    updateContextUI();
-  } catch(_) {}
-}
-
 // ── Event listeners ──
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js');
 }
-document.getElementById("sidebar-terminal-btn").addEventListener("click", () => { closeSidebar(); openTerminal(); });
-document.getElementById("sidebar-files-btn").addEventListener("click", () => { closeSidebar(); openFiles(); });
-document.getElementById("workdir-chip").addEventListener("click", async () => {
+document.getElementById("terminal-close").addEventListener("click", closeTerminal);
+document.getElementById("sidebar-close").addEventListener("click", closeSidebar);
+document.getElementById("sidebar-overlay").addEventListener("click", closeSidebar);
+document.getElementById("sidebar-new-btn").addEventListener("click", newSession);
+document.getElementById("new-btn").addEventListener("click", openSidebar);
+document.getElementById("files-btn").addEventListener("click", async () => {
   const sess = sessions.find(s => s.id === currentLocalId);
   const nodeId = sess ? (sess.nodeId || 'local') : 'local';
   try {
@@ -2576,16 +2406,6 @@ document.getElementById("workdir-chip").addEventListener("click", async () => {
     updateContextUI();
   } catch { /* cancelled */ }
 });
-document.getElementById("node-chip").addEventListener("click", changeCurrentNode);
-document.getElementById("session-chip").addEventListener("click", openSidebar);
-document.getElementById("terminal-close").addEventListener("click", closeTerminal);
-document.getElementById("sidebar-btn").addEventListener("click", openSidebar);
-document.getElementById("sidebar-close").addEventListener("click", closeSidebar);
-document.getElementById("sidebar-overlay").addEventListener("click", closeSidebar);
-document.getElementById("sidebar-new-btn").addEventListener("click", newSession);
-document.getElementById("new-btn").addEventListener("click", newSession);
-document.getElementById("history-btn").addEventListener("click", openSidebar);
-document.getElementById("files-btn").addEventListener("click", openFiles);
 document.getElementById("terminal-btn").addEventListener("click", openTerminal);
 sendBtn.addEventListener("click", () => { if (running()) stopTask(); else send(); });
 promptEl.addEventListener("keydown", e => {
