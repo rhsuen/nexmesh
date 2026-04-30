@@ -225,6 +225,7 @@ async def icon():
     return Response(content=ICON_SVG, media_type="image/svg+xml")
 
 CLAUDE_BIN = "/home/youruser/.local/bin/claude"
+CODEX_BIN = "/home/youruser/.local/bin/codex"
 DEFAULT_WORKDIR = "/home/youruser"
 
 class ChatRequest(BaseModel):
@@ -232,17 +233,68 @@ class ChatRequest(BaseModel):
     workdir: str = DEFAULT_WORKDIR
     session_id: str = ""
     node_id: str = "local"
+    provider: str = "claude"
 
 class AbortRequest(BaseModel):
     proc_id: str
 
-async def run_task(task_id: str, message: str, workdir: str, session_id: str):
-    r = await get_redis()
-    result_text = "任務已完成"
+def _normalize_codex_event(line: str):
+    try:
+        ev = json.loads(line)
+    except Exception:
+        return None, None, None, False
 
-    async def push(data: str):
-        await task_push(r, task_id, data)
+    et = ev.get("type")
+    if et == "thread.started":
+        thread_id = ev.get("thread_id")
+        if thread_id:
+            return json.dumps({"type": "system", "session_id": thread_id}), None, thread_id, False
+    elif et == "item.completed":
+        item = ev.get("item") or {}
+        if item.get("type") == "agent_message" and item.get("text"):
+            msg = {"role": "assistant", "content": [{"type": "text", "text": item["text"]}]}
+            return json.dumps({"type": "assistant", "message": msg}), item["text"], None, False
+    elif et == "error":
+        return json.dumps({"type": "error", "message": ev.get("message", "Codex error")}), None, None, False
+    elif et == "turn.failed":
+        err = (ev.get("error") or {}).get("message", "Codex turn failed")
+        return json.dumps({"type": "error", "message": err}), None, None, False
+    elif et == "turn.completed":
+        return None, None, None, True
+    return None, None, None, False
 
+def _filter_codex_stderr(stderr_text: str, session_id: str) -> str:
+    lines = []
+    for raw_line in stderr_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line == "Reading additional input from stdin...":
+            continue
+        if session_id and f"failed to record rollout items: thread {session_id} not found" in line:
+            continue
+        lines.append(line)
+    return "\n".join(lines)
+
+def _build_task_cmd(provider: str, message: str, workdir: str, session_id: str):
+    if provider == "codex":
+        base = [
+            CODEX_BIN, "exec",
+            "--json",
+            "--skip-git-repo-check",
+            "--dangerously-bypass-approvals-and-sandbox",
+            "-C", workdir,
+        ]
+        if session_id:
+            return [
+                CODEX_BIN, "exec", "resume",
+                "--json",
+                "--skip-git-repo-check",
+                "--dangerously-bypass-approvals-and-sandbox",
+                session_id,
+                message,
+            ]
+        return base + [message]
     cmd = [
         CLAUDE_BIN, "-p", message,
         "--dangerously-skip-permissions",
@@ -251,15 +303,32 @@ async def run_task(task_id: str, message: str, workdir: str, session_id: str):
     ]
     if session_id:
         cmd.extend(["--resume", session_id])
+    return cmd
+
+async def run_task(task_id: str, message: str, workdir: str, session_id: str, provider: str):
+    r = await get_redis()
+    result_text = "任務已完成"
+    provider_session_id = session_id
+    saw_assistant_output = False
+
+    async def push(data: str):
+        await task_push(r, task_id, data)
+
+    provider = provider if provider in {"claude", "codex"} else "claude"
+    cwd = workdir if os.path.isdir(workdir) else DEFAULT_WORKDIR
+    cmd = _build_task_cmd(provider, message, cwd, session_id)
+    turn_completed = False
+    codex_is_resume = provider == "codex" and bool(session_id)
 
     env = {**os.environ, "HOME": "/home/youruser"}
 
     try:
         process = await asyncio.create_subprocess_exec(
             *cmd,
+            stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            cwd=workdir if os.path.isdir(workdir) else DEFAULT_WORKDIR,
+            cwd=cwd,
             env=env,
             limit=4 * 1024 * 1024,
         )
@@ -268,26 +337,53 @@ async def run_task(task_id: str, message: str, workdir: str, session_id: str):
         async for raw in process.stdout:
             line = raw.decode("utf-8", errors="replace").strip()
             if line:
-                await push(line)
-                try:
-                    ev = json.loads(line)
-                    if ev.get("type") == "result" and ev.get("result"):
-                        result_text = ev["result"][:100]
-                except Exception:
-                    pass
+                if provider == "codex":
+                    normalized, latest_text, discovered_session_id, codex_turn_completed = _normalize_codex_event(line)
+                    if normalized:
+                        await push(normalized)
+                    if latest_text:
+                        saw_assistant_output = True
+                        result_text = latest_text[:100]
+                    if discovered_session_id:
+                        provider_session_id = discovered_session_id
+                    if codex_turn_completed:
+                        turn_completed = True
+                        if codex_is_resume and process.returncode is None:
+                            process.kill()
+                else:
+                    await push(line)
+                    try:
+                        ev = json.loads(line)
+                        if ev.get("type") == "result" and ev.get("result"):
+                            result_text = ev["result"][:100]
+                        if ev.get("type") == "assistant":
+                            saw_assistant_output = True
+                    except Exception:
+                        pass
 
         stderr = await process.stderr.read()
         if stderr:
             err = stderr.decode("utf-8", errors="replace").strip()
-            await push(json.dumps({"type": "error", "message": err}))
+            if provider == "codex":
+                err = _filter_codex_stderr(err, provider_session_id)
+            if err and not (provider == "codex" and saw_assistant_output):
+                await push(json.dumps({"type": "error", "message": err}))
+        if process.returncode is None:
+            try:
+                await asyncio.wait_for(process.wait(), timeout=5 if turn_completed else 15)
+            except asyncio.TimeoutError:
+                process.kill()
+                await process.wait()
 
     except Exception as e:
         await push(json.dumps({"type": "error", "message": str(e)}))
 
     finally:
         processes.pop(task_id, None)
-        await task_set_status(r, task_id, "done")
+        if provider == "codex":
+            await push(json.dumps({"type": "result", "result": result_text, "session_id": provider_session_id}))
         await push(json.dumps({"type": "done"}))
+        await task_set_status(r, task_id, "done")
         # Web Push notification — run in thread to avoid blocking event loop
         if push_subscriptions:
             payload = json.dumps({"title": "Nexus 任務完成", "body": result_text})
@@ -460,7 +556,7 @@ async def _agent_headers(node: dict) -> dict:
 async def route_chat_remote(node: dict, req: ChatRequest) -> dict:
     headers = await _agent_headers(node)
     url = node["url"].rstrip("/")
-    payload = {"message": req.message, "workdir": req.workdir, "session_id": req.session_id}
+    payload = {"message": req.message, "workdir": req.workdir, "session_id": req.session_id, "provider": req.provider}
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(f"{url}/api/chat", json=payload, headers=headers)
         resp.raise_for_status()
@@ -513,7 +609,7 @@ async def chat(req: ChatRequest):
 
     task_id = str(uuid.uuid4())
     await task_set_status(r, task_id, "running")
-    asyncio.create_task(run_task(task_id, req.message, req.workdir, req.session_id))
+    asyncio.create_task(run_task(task_id, req.message, req.workdir, req.session_id, req.provider))
     return {"task_id": task_id, "node_id": "local"}
 
 @app.get("/api/stream/{task_id}")
@@ -729,57 +825,34 @@ async def _terminal_reader(session_id: str):
     terminal_sessions.pop(session_id, None)
 
 CLAUDE_SESSIONS_DIR = "/home/youruser/.claude/projects/-home-youruser"
+CODEX_SESSIONS_DIR = "/home/youruser/.codex/sessions"
 
-@app.get("/api/sessions")
-async def list_claude_sessions():
+def _tail_lines(path: str, size: int = 16384) -> str:
+    st = os.stat(path)
+    with open(path, "rb") as f:
+        f.seek(max(0, st.st_size - size))
+        return f.read().decode("utf-8", errors="replace")
+
+def _extract_claude_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = [c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text"]
+        return "\n".join(p for p in parts if p)
+    return ""
+
+def _list_claude_sessions() -> list:
     sessions = []
-    try:
-        for fname in os.listdir(CLAUDE_SESSIONS_DIR):
-            if not fname.endswith(".jsonl"):
-                continue
-            session_id = fname[:-6]
-            fpath = os.path.join(CLAUDE_SESSIONS_DIR, fname)
-            try:
-                st = os.stat(fpath)
-                last_prompt = ""
-                with open(fpath, "rb") as f:
-                    f.seek(max(0, st.st_size - 8192))
-                    tail = f.read().decode("utf-8", errors="replace")
-                for line in reversed(tail.splitlines()):
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        d = json.loads(line)
-                        if d.get("type") == "last-prompt":
-                            last_prompt = d.get("lastPrompt", "")
-                            break
-                    except Exception:
-                        continue
-                if last_prompt:
-                    sessions.append({
-                        "session_id": session_id,
-                        "last_prompt": last_prompt,
-                        "modified": int(st.st_mtime),
-                    })
-            except Exception:
-                continue
-        sessions.sort(key=lambda x: x["modified"], reverse=True)
-        return {"sessions": sessions}
-    except Exception as e:
-        return {"sessions": [], "error": str(e)}
-
-@app.get("/api/session/history")
-async def session_history(session_id: str):
-    fname = session_id + ".jsonl"
-    fpath = os.path.join(CLAUDE_SESSIONS_DIR, fname)
-    real = os.path.realpath(fpath)
-    if not real.startswith(CLAUDE_SESSIONS_DIR):
-        return Response(status_code=403)
-    messages = []
-    try:
-        with open(real, "r", errors="replace") as f:
-            for line in f:
+    for fname in os.listdir(CLAUDE_SESSIONS_DIR):
+        if not fname.endswith(".jsonl"):
+            continue
+        session_id = fname[:-6]
+        fpath = os.path.join(CLAUDE_SESSIONS_DIR, fname)
+        try:
+            st = os.stat(fpath)
+            last_prompt = ""
+            tail = _tail_lines(fpath, 8192)
+            for line in reversed(tail.splitlines()):
                 line = line.strip()
                 if not line:
                     continue
@@ -787,33 +860,176 @@ async def session_history(session_id: str):
                     d = json.loads(line)
                 except Exception:
                     continue
-                t = d.get("type")
-                if t == "user":
-                    msg = d.get("message", {})
-                    content = msg.get("content", "")
-                    text = ""
-                    if isinstance(content, str):
-                        text = content
-                    elif isinstance(content, list):
-                        parts = [c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text"]
-                        text = "\n".join(parts)
-                    if text:
-                        messages.append({"role": "user", "text": text})
-                elif t == "assistant":
-                    msg = d.get("message", {})
-                    blocks = []
-                    for block in msg.get("content", []):
-                        if not isinstance(block, dict):
+                if d.get("type") == "last-prompt":
+                    last_prompt = d.get("lastPrompt", "")
+                    break
+            if last_prompt:
+                sessions.append({
+                    "session_id": session_id,
+                    "last_prompt": last_prompt,
+                    "modified": int(st.st_mtime),
+                    "source": "claude",
+                    "source_label": "Claude",
+                })
+        except Exception:
+            continue
+    return sessions
+
+def _list_codex_sessions() -> list:
+    sessions = []
+    if not os.path.isdir(CODEX_SESSIONS_DIR):
+        return sessions
+    for root, _, files in os.walk(CODEX_SESSIONS_DIR):
+        for fname in files:
+            if not fname.endswith(".jsonl"):
+                continue
+            fpath = os.path.join(root, fname)
+            try:
+                st = os.stat(fpath)
+                session_id = ""
+                last_prompt = ""
+                cwd = ""
+                with open(fpath, "r", errors="replace") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line:
                             continue
-                        if block.get("type") == "text" and block.get("text"):
-                            blocks.append({"type": "text", "text": block["text"]})
-                        elif block.get("type") == "tool_use":
-                            blocks.append({"type": "tool_use", "name": block.get("name", ""), "input": block.get("input", {})})
-                    if blocks:
-                        messages.append({"role": "assistant", "blocks": blocks})
-        return {"messages": messages}
+                        try:
+                            d = json.loads(line)
+                        except Exception:
+                            continue
+                        if d.get("type") == "session_meta":
+                            payload = d.get("payload") or {}
+                            session_id = payload.get("id", "")
+                            cwd = payload.get("cwd", "")
+                        elif d.get("type") == "response_item":
+                            payload = d.get("payload") or {}
+                            if payload.get("type") == "message" and payload.get("role") == "user":
+                                for block in payload.get("content") or []:
+                                    if block.get("type") in ("input_text", "text") and block.get("text"):
+                                        last_prompt = block["text"]
+                                        break
+                        if session_id and last_prompt:
+                            break
+                if session_id and last_prompt:
+                    sessions.append({
+                        "session_id": session_id,
+                        "last_prompt": last_prompt,
+                        "modified": int(st.st_mtime),
+                        "cwd": cwd,
+                        "source": "codex",
+                        "source_label": "Codex",
+                    })
+            except Exception:
+                continue
+    return sessions
+
+def _find_claude_session_file(session_id: str) -> str:
+    fname = session_id + ".jsonl"
+    fpath = os.path.join(CLAUDE_SESSIONS_DIR, fname)
+    real = os.path.realpath(fpath)
+    if not real.startswith(CLAUDE_SESSIONS_DIR):
+        raise PermissionError("invalid path")
+    return real
+
+def _find_codex_session_file(session_id: str) -> Optional[str]:
+    if not os.path.isdir(CODEX_SESSIONS_DIR):
+        return None
+    suffix = f"-{session_id}.jsonl"
+    for root, _, files in os.walk(CODEX_SESSIONS_DIR):
+        for fname in files:
+            if fname.endswith(suffix):
+                return os.path.join(root, fname)
+    return None
+
+def _load_claude_history(path: str) -> list:
+    messages = []
+    with open(path, "r", errors="replace") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                d = json.loads(line)
+            except Exception:
+                continue
+            t = d.get("type")
+            if t == "user":
+                text = _extract_claude_text((d.get("message") or {}).get("content", ""))
+                if text:
+                    messages.append({"role": "user", "text": text})
+            elif t == "assistant":
+                blocks = []
+                for block in (d.get("message") or {}).get("content", []):
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") == "text" and block.get("text"):
+                        blocks.append({"type": "text", "text": block["text"]})
+                    elif block.get("type") == "tool_use":
+                        blocks.append({"type": "tool_use", "name": block.get("name", ""), "input": block.get("input", {})})
+                if blocks:
+                    messages.append({"role": "assistant", "blocks": blocks})
+    return messages
+
+def _load_codex_history(path: str) -> list:
+    messages = []
+    with open(path, "r", errors="replace") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                d = json.loads(line)
+            except Exception:
+                continue
+            if d.get("type") != "response_item":
+                continue
+            payload = d.get("payload") or {}
+            if payload.get("type") != "message":
+                continue
+            role = payload.get("role")
+            content = payload.get("content") or []
+            if role == "user":
+                parts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") in ("input_text", "text")]
+                text = "\n".join(p for p in parts if p)
+                if text:
+                    messages.append({"role": "user", "text": text})
+            elif role == "assistant":
+                blocks = []
+                for block in content:
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") in ("output_text", "text") and block.get("text"):
+                        blocks.append({"type": "text", "text": block["text"]})
+                if blocks:
+                    messages.append({"role": "assistant", "blocks": blocks})
+    return messages
+
+@app.get("/api/sessions")
+async def list_sessions():
+    try:
+        sessions = _list_claude_sessions() + _list_codex_sessions()
+        sessions.sort(key=lambda x: x["modified"], reverse=True)
+        return {"sessions": sessions}
+    except Exception as e:
+        return {"sessions": [], "error": str(e)}
+
+@app.get("/api/session/history")
+async def session_history(session_id: str, source: str = "claude"):
+    try:
+        if source == "codex":
+            path = _find_codex_session_file(session_id)
+            if not path:
+                return Response(status_code=404)
+            return {"messages": _load_codex_history(path)}
+        if source != "claude":
+            return Response(status_code=400)
+        path = _find_claude_session_file(session_id)
+        return {"messages": _load_claude_history(path)}
     except FileNotFoundError:
         return Response(status_code=404)
+    except PermissionError:
+        return Response(status_code=403)
     except Exception as e:
         return {"messages": [], "error": str(e)}
 
