@@ -1,104 +1,102 @@
 import asyncio
 import json
-import os
-import stat
 import uuid
 from contextlib import asynccontextmanager
 from typing import Optional
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import HTMLResponse, StreamingResponse, Response
 from fastapi.staticfiles import StaticFiles
-import pty, struct, termios
-import fcntl as fcntl_lib
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
-from pywebpush import webpush, WebPushException
-import redis.asyncio as aioredis
 import httpx
+from backend.sessions import (
+    find_claude_session_file,
+    find_codex_session_file,
+    list_claude_sessions,
+    list_codex_sessions,
+    load_claude_history,
+    load_codex_history,
+)
+from backend.nodes import (
+    LOCAL_NODE,
+    RegisterNodeRequest,
+    RotateTokenRequest,
+    delete_node_impl,
+    list_nodes_impl,
+    node_get,
+    node_health_loop,
+    register_node_impl,
+    rotate_node_token_impl,
+)
+from backend.storage import (
+    delete_push_subscriptions,
+    init_db,
+    load_imported_sessions as storage_load_imported_sessions,
+    load_push_subscriptions,
+    node_delete as storage_node_delete,
+    node_get as storage_node_get,
+    node_save as storage_node_save,
+    nodes_get_all as storage_nodes_get_all,
+    save_imported_sessions as storage_save_imported_sessions,
+    save_push_subscription,
+    table_count,
+)
+from backend.tasks import (
+    AbortRequest,
+    ChatRequest,
+    agent_headers,
+    route_chat_remote,
+    run_task,
+)
+from backend.redis_client import (
+    IMPORTED_SESSIONS_KEY,
+    TASK_TTL,
+    cleanup_stale_tasks,
+    close_redis,
+    get_redis,
+    get_redis_pubsub,
+    task_exists,
+    task_get_status,
+    task_push,
+    task_set_status,
+)
+from backend.push import (
+    get_vapid_public_key,
+    load_push_subscriptions_legacy,
+    send_push_notification,
+)
+from backend.files import (
+    MkdirRequest,
+    file_content_impl,
+    list_files_impl,
+    mkdir_impl,
+)
+from backend.terminal import (
+    local_terminal_ws,
+    proxy_terminal_ws,
+)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    asyncio.create_task(_node_health_loop())
-    asyncio.create_task(_cleanup_stale_tasks())
+    await init_db()
+    await migrate_redis_metadata_to_db()
+    asyncio.create_task(node_health_loop(storage_nodes_get_all, storage_node_save))
+    asyncio.create_task(cleanup_stale_tasks())
     yield
+    await close_redis()
 
-async def _cleanup_stale_tasks():
-    # Mark any tasks left in 'running' state from a previous server instance as done.
-    # Without this, the frontend reconnects to stale streams that never terminate.
-    r = await get_redis()
-    keys = []
-    cursor = 0
-    while True:
-        cursor, batch = await r.scan(cursor, match="task:*:status", count=200)
-        keys.extend(batch)
-        if cursor == 0:
-            break
-    for key in keys:
-        status = await r.get(key)
-        if status == "running":
-            task_id = key.split(":")[1]
-            await r.set(key, "done")
-            # Push a done event so the frontend receives it and clears activeTaskId
-            await r.rpush(f"task:{task_id}:events", f"data: {json.dumps({'type': 'done'})}\n\n")
-            await r.publish(f"task:{task_id}", "new")
 
 app = FastAPI(lifespan=lifespan)
 templates = Jinja2Templates(directory="templates")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-# In-memory: only process handles (can't serialize subprocess)
+# In-memory process handles (can't serialize subprocess)
 processes = {}  # task_id -> asyncio.subprocess.Process
 
-REDIS_URL = "redis://localhost:6379"
-TASK_TTL = 86400  # 24 hours
-IMPORTED_SESSIONS_KEY = "nexus:ui:imported_sessions"
-
-# Global connection pool — shared across all requests
-_redis_pool: Optional[aioredis.Redis] = None
-
-async def get_redis() -> aioredis.Redis:
-    global _redis_pool
-    if _redis_pool is None:
-        _redis_pool = aioredis.from_url(REDIS_URL, decode_responses=True, max_connections=20)
-    return _redis_pool
-
-async def task_push(r, task_id: str, data: str):
-    event = f"data: {data}\n\n"
-    await r.rpush(f"task:{task_id}:events", event)
-    await r.publish(f"task:{task_id}", "new")
-    await r.expire(f"task:{task_id}:events", TASK_TTL)
-
-async def task_set_status(r, task_id: str, status: str):
-    await r.set(f"task:{task_id}:status", status, ex=TASK_TTL)
-
-async def task_get_status(r, task_id: str):
-    return await r.get(f"task:{task_id}:status")
-
-async def task_exists(r, task_id: str):
-    return await r.exists(f"task:{task_id}:status")
-
-# Web Push
-VAPID_PRIVATE_KEY = "/home/youruser/claude-web/vapid_private.pem"
-VAPID_PUBLIC_KEY = open("/home/youruser/claude-web/vapid_public.txt").read().strip()
-VAPID_CLAIMS = {"sub": "mailto:admin@localhost"}
-PUSH_SUBS_FILE = "/home/youruser/claude-web/push_subscriptions.json"
-
-def load_push_subscriptions():
-    try:
-        with open(PUSH_SUBS_FILE) as f:
-            return json.load(f)
-    except Exception:
-        return []
-
-def save_push_subscriptions(subs):
-    try:
-        with open(PUSH_SUBS_FILE, "w") as f:
-            json.dump(subs, f)
-    except Exception:
-        pass
-
-push_subscriptions = load_push_subscriptions()
-
+CLAUDE_BIN = "/home/youruser/.local/bin/claude"
+CODEX_BIN = "/home/youruser/.local/bin/codex"
+DEFAULT_WORKDIR = "/home/youruser"
 
 MANIFEST = {
     "name": "Nexus",
@@ -234,31 +232,6 @@ async function watchTask(taskId) {
 }
 """
 
-@app.get("/manifest.json")
-async def manifest():
-    return Response(content=json.dumps(MANIFEST), media_type="application/manifest+json")
-
-@app.get("/sw.js")
-async def service_worker():
-    return Response(content=SW_JS, media_type="application/javascript",
-                    headers={"Service-Worker-Allowed": "/"})
-
-@app.get("/icon.svg")
-async def icon():
-    return Response(content=ICON_SVG, media_type="image/svg+xml")
-
-CLAUDE_BIN = "/home/youruser/.local/bin/claude"
-CODEX_BIN = "/home/youruser/.local/bin/codex"
-DEFAULT_WORKDIR = "/home/youruser"
-
-class ChatRequest(BaseModel):
-    message: str
-    workdir: str = DEFAULT_WORKDIR
-    session_id: str = ""
-    node_id: str = "local"
-    provider: str = "claude"
-    client_task_id: str = ""
-
 
 class ImportedSessionRecord(BaseModel):
     id: str
@@ -279,371 +252,142 @@ class ImportedSessionRecord(BaseModel):
 class ImportedSessionsPayload(BaseModel):
     sessions: list[ImportedSessionRecord]
 
-class AbortRequest(BaseModel):
-    proc_id: str
-
-def _normalize_codex_event(line: str):
-    try:
-        ev = json.loads(line)
-    except Exception:
-        return None, None, None, False
-
-    et = ev.get("type")
-    if et == "thread.started":
-        thread_id = ev.get("thread_id")
-        if thread_id:
-            return json.dumps({"type": "system", "session_id": thread_id}), None, thread_id, False
-    elif et == "item.completed":
-        item = ev.get("item") or {}
-        if item.get("type") == "agent_message" and item.get("text"):
-            msg = {"role": "assistant", "content": [{"type": "text", "text": item["text"]}]}
-            return json.dumps({"type": "assistant", "message": msg}), item["text"], None, False
-    elif et == "error":
-        return json.dumps({"type": "error", "message": ev.get("message", "Codex error")}), None, None, False
-    elif et == "turn.failed":
-        err = (ev.get("error") or {}).get("message", "Codex turn failed")
-        return json.dumps({"type": "error", "message": err}), None, None, False
-    elif et == "turn.completed":
-        return None, None, None, True
-    return None, None, None, False
-
-def _filter_codex_stderr(stderr_text: str, session_id: str) -> str:
-    lines = []
-    for raw_line in stderr_text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        if line == "Reading additional input from stdin...":
-            continue
-        if session_id and f"failed to record rollout items: thread {session_id} not found" in line:
-            continue
-        lines.append(line)
-    return "\n".join(lines)
-
-def _build_task_cmd(provider: str, message: str, workdir: str, session_id: str):
-    if provider == "codex":
-        base = [
-            CODEX_BIN, "exec",
-            "--json",
-            "--skip-git-repo-check",
-            "--dangerously-bypass-approvals-and-sandbox",
-            "-C", workdir,
-        ]
-        if session_id:
-            return [
-                CODEX_BIN, "exec", "resume",
-                "--json",
-                "--skip-git-repo-check",
-                "--dangerously-bypass-approvals-and-sandbox",
-                session_id,
-                message,
-            ]
-        return base + [message]
-    cmd = [
-        CLAUDE_BIN, "-p", message,
-        "--dangerously-skip-permissions",
-        "--output-format", "stream-json",
-        "--verbose",
-    ]
-    if session_id:
-        cmd.extend(["--resume", session_id])
-    return cmd
-
-async def run_task(task_id: str, message: str, workdir: str, session_id: str, provider: str):
-    r = await get_redis()
-    result_text = "任務已完成"
-    provider_session_id = session_id
-    saw_assistant_output = False
-
-    async def push(data: str):
-        await task_push(r, task_id, data)
-
-    provider = provider if provider in {"claude", "codex"} else "claude"
-    cwd = workdir if os.path.isdir(workdir) else DEFAULT_WORKDIR
-    cmd = _build_task_cmd(provider, message, cwd, session_id)
-    turn_completed = False
-    codex_is_resume = provider == "codex" and bool(session_id)
-
-    env = {**os.environ, "HOME": "/home/youruser"}
-
-    try:
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=cwd,
-            env=env,
-            limit=4 * 1024 * 1024,
-        )
-        processes[task_id] = process
-
-        async for raw in process.stdout:
-            line = raw.decode("utf-8", errors="replace").strip()
-            if line:
-                if provider == "codex":
-                    normalized, latest_text, discovered_session_id, codex_turn_completed = _normalize_codex_event(line)
-                    if normalized:
-                        await push(normalized)
-                    if latest_text:
-                        saw_assistant_output = True
-                        result_text = latest_text[:100]
-                    if discovered_session_id:
-                        provider_session_id = discovered_session_id
-                    if codex_turn_completed:
-                        turn_completed = True
-                        if codex_is_resume and process.returncode is None:
-                            process.kill()
-                else:
-                    await push(line)
-                    try:
-                        ev = json.loads(line)
-                        if ev.get("type") == "result" and ev.get("result"):
-                            result_text = ev["result"][:100]
-                        if ev.get("type") == "assistant":
-                            saw_assistant_output = True
-                    except Exception:
-                        pass
-
-        stderr = await process.stderr.read()
-        if stderr:
-            err = stderr.decode("utf-8", errors="replace").strip()
-            if provider == "codex":
-                err = _filter_codex_stderr(err, provider_session_id)
-            task_status = await task_get_status(r, task_id)
-            aborted = task_status == "aborted"
-            if err and not aborted and not (provider == "codex" and saw_assistant_output):
-                await push(json.dumps({"type": "error", "message": err}))
-        if process.returncode is None:
-            try:
-                await asyncio.wait_for(process.wait(), timeout=5 if turn_completed else 15)
-            except asyncio.TimeoutError:
-                process.kill()
-                await process.wait()
-
-    except Exception as e:
-        await push(json.dumps({"type": "error", "message": str(e)}))
-
-    finally:
-        processes.pop(task_id, None)
-        task_status = await task_get_status(r, task_id)
-        aborted = task_status == "aborted"
-        if aborted:
-            return
-        if provider == "codex":
-            await push(json.dumps({"type": "result", "result": result_text, "session_id": provider_session_id}))
-        await push(json.dumps({"type": "done"}))
-        await task_set_status(r, task_id, "done")
-        # Web Push notification — run in thread to avoid blocking event loop
-        if push_subscriptions:
-            payload = json.dumps({"title": "Nexus 任務完成", "body": result_text})
-            subs_snapshot = list(push_subscriptions)
-
-            def _send_push():
-                dead = []
-                for sub in subs_snapshot:
-                    try:
-                        webpush(subscription_info=sub, data=payload,
-                                vapid_private_key=VAPID_PRIVATE_KEY,
-                                vapid_claims=VAPID_CLAIMS)
-                    except WebPushException as e:
-                        if "410" in str(e) or "404" in str(e):
-                            dead.append(sub)
-                    except Exception:
-                        pass
-                return dead
-
-            dead = await asyncio.to_thread(_send_push)
-            for sub in dead:
-                push_subscriptions.remove(sub)
-            if dead:
-                save_push_subscriptions(push_subscriptions)
-
-# ── Node registry helpers ────────────────────────────────────────────────────
-
-LOCAL_NODE = {"id": "local", "name": "Local", "url": "", "status": "online"}
-
-async def nodes_get_all(r) -> list:
-    raw = await r.hgetall("nexus:nodes")
-    nodes = []
-    for v in raw.values():
-        try:
-            nodes.append(json.loads(v))
-        except Exception:
-            pass
-    return nodes
-
-async def node_get(r, node_id: str) -> Optional[dict]:
-    raw = await r.hget("nexus:nodes", node_id)
-    if not raw:
-        return None
-    try:
-        return json.loads(raw)
-    except Exception:
-        return None
-
-async def node_save(r, node: dict):
-    await r.hset("nexus:nodes", node["id"], json.dumps(node))
-
-async def node_delete(r, node_id: str):
-    await r.hdel("nexus:nodes", node_id)
-
-
-# ── Node registry endpoints ──────────────────────────────────────────────────
-
-class RegisterNodeRequest(BaseModel):
-    name: str
-    url: str
-    token: str
-
-
-@app.get("/api/nodes")
-async def list_nodes():
-    r = await get_redis()
-    remote = await nodes_get_all(r)
-    # Strip token from response
-    safe = [{"id": n["id"], "name": n["name"], "url": n["url"], "status": n.get("status", "unknown")} for n in remote]
-    return {"nodes": [LOCAL_NODE] + safe}
-
-
-@app.post("/api/nodes")
-async def register_node(req: RegisterNodeRequest):
-    url = req.url.rstrip("/")
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(f"{url}/api/health")
-            resp.raise_for_status()
-            health = resp.json()
-    except Exception as e:
-        return Response(
-            content=json.dumps({"ok": False, "error": f"Health check failed: {e}"}),
-            status_code=400,
-            media_type="application/json",
-        )
-
-    node_id = health.get("node_id", str(uuid.uuid4()))
-    node = {
-        "id": node_id,
-        "name": req.name or health.get("name", node_id),
-        "url": url,
-        "token": req.token,
-        "status": "online",
-    }
-    r = await get_redis()
-    await node_save(r, node)
-    return {"ok": True, "node": {"id": node_id, "name": node["name"], "url": url, "status": "online"}}
-
-
-@app.delete("/api/nodes/{node_id}")
-async def delete_node(node_id: str):
-    r = await get_redis()
-    await node_delete(r, node_id)
-    return {"ok": True}
-
-
-class RotateTokenRequest(BaseModel):
-    token: str
-
-
-@app.post("/api/nodes/{node_id}/rotate-token")
-async def rotate_node_token(node_id: str, req: RotateTokenRequest):
-    r = await get_redis()
-    node = await node_get(r, node_id)
-    if not node:
-        return Response(status_code=404)
-    # Validate new token works before saving
-    url = node["url"].rstrip("/")
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(
-                f"{url}/api/health",
-                headers={"Authorization": f"Bearer {req.token}"},
-            )
-            # Health is unauthenticated on agent, just verify reachable
-            resp.raise_for_status()
-    except Exception as e:
-        return Response(
-            content=json.dumps({"ok": False, "error": f"Node unreachable with new token: {e}"}),
-            status_code=400,
-            media_type="application/json",
-        )
-    node["token"] = req.token
-    await node_save(r, node)
-    return {"ok": True}
-
-
-# ── Node health check background task ────────────────────────────────────────
-
-async def _node_health_loop():
-    while True:
-        await asyncio.sleep(60)
-        try:
-            r = await get_redis()
-            nodes = await nodes_get_all(r)
-            for node in nodes:
-                url = node.get("url", "").rstrip("/")
-                if not url:
-                    continue
-                try:
-                    async with httpx.AsyncClient(timeout=5) as client:
-                        resp = await client.get(f"{url}/api/health")
-                        status = "online" if resp.status_code == 200 else "offline"
-                except Exception:
-                    status = "offline"
-                if node.get("status") != status:
-                    node["status"] = status
-                    await node_save(r, node)
-        except Exception:
-            pass
-
-
-# ── Remote task helpers ───────────────────────────────────────────────────────
-
-async def _agent_headers(node: dict) -> dict:
-    return {"Authorization": f"Bearer {node['token']}"}
-
-
-async def route_chat_remote(node: dict, req: ChatRequest) -> dict:
-    headers = await _agent_headers(node)
-    url = node["url"].rstrip("/")
-    payload = {
-        "message": req.message,
-        "workdir": req.workdir,
-        "session_id": req.session_id,
-        "provider": req.provider,
-        "client_task_id": req.client_task_id,
-    }
-    async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.post(f"{url}/api/chat", json=payload, headers=headers)
-        resp.raise_for_status()
-        return resp.json()
-
 
 class PushSubscription(BaseModel):
     subscription: dict
 
-@app.get("/api/push/vapid-public-key")
-async def vapid_public_key():
-    return {"key": VAPID_PUBLIC_KEY}
 
-@app.post("/api/push/subscribe")
-async def push_subscribe(req: PushSubscription):
-    sub = req.subscription
-    if sub not in push_subscriptions:
-        push_subscriptions.append(sub)
-        save_push_subscriptions(push_subscriptions)
-    return {"ok": True}
+_migration_done = False
+
+
+async def migrate_redis_metadata_to_db():
+    global _migration_done
+    if _migration_done:
+        return
+
+    counts = await asyncio.gather(
+        table_count("imported_sessions"),
+        table_count("nodes"),
+        table_count("push_subscriptions"),
+    )
+    imported_count, nodes_count, push_count = counts
+
+    if imported_count > 0 and nodes_count > 0:
+        _migration_done = True
+        return
+
+    r = await get_redis()
+
+    if imported_count == 0:
+        raw = await r.get(IMPORTED_SESSIONS_KEY)
+        if raw:
+            try:
+                data = json.loads(raw)
+            except Exception:
+                data = []
+            records = []
+            if isinstance(data, list):
+                for item in data:
+                    if not isinstance(item, dict):
+                        continue
+                    try:
+                        rec = ImportedSessionRecord(**item)
+                    except Exception:
+                        continue
+                    if rec.claudeSessionId:
+                        records.append(rec.model_dump())
+            if records:
+                await storage_save_imported_sessions(records)
+
+    if nodes_count == 0:
+        raw_nodes = await r.hgetall("nexus:nodes")
+        for value in raw_nodes.values():
+            try:
+                node = json.loads(value)
+            except Exception:
+                continue
+            if not isinstance(node, dict) or not node.get("id"):
+                continue
+            await storage_node_save(node)
+
+    if push_count == 0:
+        for sub in load_push_subscriptions_legacy():
+            await save_push_subscription(sub)
+
+    _migration_done = True
+
+
+# ── Static assets ─────────────────────────────────────────────────────────────
+
+@app.get("/manifest.json")
+async def manifest():
+    return Response(content=json.dumps(MANIFEST), media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+async def service_worker():
+    return Response(content=SW_JS, media_type="application/javascript",
+                    headers={"Service-Worker-Allowed": "/"})
+
+
+@app.get("/icon.svg")
+async def icon():
+    return Response(content=ICON_SVG, media_type="image/svg+xml")
+
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     return templates.TemplateResponse("index.html", {"request": request})
+
+
+# ── Nodes ─────────────────────────────────────────────────────────────────────
+
+@app.get("/api/nodes")
+async def list_nodes():
+    return await list_nodes_impl(storage_nodes_get_all)
+
+
+@app.post("/api/nodes")
+async def register_node(req: RegisterNodeRequest):
+    return await register_node_impl(req, storage_node_save=storage_node_save)
+
+
+@app.delete("/api/nodes/{node_id}")
+async def delete_node(node_id: str):
+    return await delete_node_impl(node_id, storage_node_delete=storage_node_delete)
+
+
+@app.post("/api/nodes/{node_id}/rotate-token")
+async def rotate_node_token(node_id: str, req: RotateTokenRequest):
+    return await rotate_node_token_impl(
+        node_id,
+        req,
+        storage_node_get=storage_node_get,
+        storage_node_save=storage_node_save,
+    )
+
+
+# ── Push notifications ────────────────────────────────────────────────────────
+
+@app.get("/api/push/vapid-public-key")
+async def vapid_public_key():
+    return {"key": get_vapid_public_key()}
+
+
+@app.post("/api/push/subscribe")
+async def push_subscribe(req: PushSubscription):
+    await save_push_subscription(req.subscription)
+    return {"ok": True}
+
+
+# ── Chat / task streaming ─────────────────────────────────────────────────────
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
     r = await get_redis()
 
     if req.node_id and req.node_id != "local":
-        node = await node_get(r, req.node_id)
+        node = await node_get(storage_node_get, req.node_id)
         if not node:
             return Response(
                 content=json.dumps({"error": "Node not found"}),
@@ -659,14 +403,29 @@ async def chat(req: ChatRequest):
                 media_type="application/json",
             )
         task_id = result["task_id"]
-        # Store task-to-node mapping so stream/abort know where to forward
         await r.set(f"nexus:task:{task_id}:node", req.node_id, ex=TASK_TTL)
         return {"task_id": task_id, "node_id": req.node_id}
 
     task_id = req.client_task_id or str(uuid.uuid4())
     await task_set_status(r, task_id, "running")
-    asyncio.create_task(run_task(task_id, req.message, req.workdir, req.session_id, req.provider))
+    asyncio.create_task(run_task(
+        task_id,
+        req.message,
+        req.workdir,
+        req.session_id,
+        req.provider,
+        get_redis=get_redis,
+        task_push=task_push,
+        task_get_status=task_get_status,
+        task_set_status=task_set_status,
+        send_push_notification=send_push_notification,
+        processes=processes,
+        default_workdir=DEFAULT_WORKDIR,
+        claude_bin=CLAUDE_BIN,
+        codex_bin=CODEX_BIN,
+    ))
     return {"task_id": task_id, "node_id": "local"}
+
 
 @app.get("/api/stream/{task_id}")
 async def stream_task(task_id: str):
@@ -674,12 +433,11 @@ async def stream_task(task_id: str):
 
     node_id = await r.get(f"nexus:task:{task_id}:node")
     if node_id and node_id != "local":
-        # Proxy SSE stream from remote agent
-        node = await node_get(r, node_id)
+        node = await node_get(storage_node_get, node_id)
         if not node:
             return Response(status_code=404)
 
-        headers = await _agent_headers(node)
+        headers = await agent_headers(node)
         url = node["url"].rstrip("/")
         client = httpx.AsyncClient(timeout=None)
         try:
@@ -708,29 +466,7 @@ async def stream_task(task_id: str):
                                         if block.get("type") == "text":
                                             result_text = block["text"][:100]
                                 if ev.get("type") == "done":
-                                    if push_subscriptions:
-                                        payload = json.dumps({"title": "Nexus 任務完成", "body": result_text})
-                                        subs_snapshot = list(push_subscriptions)
-
-                                        def _send_push():
-                                            dead = []
-                                            for sub in subs_snapshot:
-                                                try:
-                                                    webpush(subscription_info=sub, data=payload,
-                                                            vapid_private_key=VAPID_PRIVATE_KEY,
-                                                            vapid_claims=VAPID_CLAIMS)
-                                                except WebPushException as e:
-                                                    if "410" in str(e) or "404" in str(e):
-                                                        dead.append(sub)
-                                                except Exception:
-                                                    pass
-                                            return dead
-
-                                        dead = await asyncio.to_thread(_send_push)
-                                        for s in dead:
-                                            push_subscriptions.remove(s)
-                                        if dead:
-                                            save_push_subscriptions(push_subscriptions)
+                                    await send_push_notification("Nexus 任務完成", result_text)
                             except Exception:
                                 pass
             except Exception:
@@ -750,7 +486,8 @@ async def stream_task(task_id: str):
         return Response(status_code=404)
 
     async def generate():
-        sub = r.pubsub()
+        pubsub_client = await get_redis_pubsub()
+        sub = pubsub_client.pubsub()
         await sub.subscribe(f"task:{task_id}")
         idx = 0
         try:
@@ -762,8 +499,6 @@ async def stream_task(task_id: str):
 
                 status = await task_get_status(r, task_id)
                 if status == "done":
-                    # Guarantee the frontend always receives a done event so it
-                    # clears activeTaskId even if the task ended without one.
                     yield f"data: {json.dumps({'type': 'done'})}\n\n"
                     break
                 if status == "aborted":
@@ -771,7 +506,9 @@ async def stream_task(task_id: str):
                     break
 
                 try:
-                    msg = await asyncio.wait_for(sub.get_message(ignore_subscribe_messages=True, timeout=1), timeout=30)
+                    msg = await asyncio.wait_for(
+                        sub.get_message(ignore_subscribe_messages=True, timeout=1), timeout=30
+                    )
                     _ = msg
                 except asyncio.TimeoutError:
                     yield ": keepalive\n\n"
@@ -785,15 +522,16 @@ async def stream_task(task_id: str):
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
+
 @app.post("/api/abort")
 async def abort(req: AbortRequest):
     r = await get_redis()
     node_id = await r.get(f"nexus:task:{req.proc_id}:node")
     if node_id and node_id != "local":
-        node = await node_get(r, node_id)
+        node = await node_get(storage_node_get, node_id)
         if node:
             try:
-                headers = await _agent_headers(node)
+                headers = await agent_headers(node)
                 url = node["url"].rstrip("/")
                 async with httpx.AsyncClient(timeout=10) as client:
                     await client.post(f"{url}/api/abort", json={"proc_id": req.proc_id}, headers=headers)
@@ -812,20 +550,21 @@ async def abort(req: AbortRequest):
     return {"ok": True}
 
 
+# ── Proxy ─────────────────────────────────────────────────────────────────────
+
 @app.api_route("/api/proxy/{node_id}/{path:path}", methods=["GET", "POST", "DELETE", "PUT", "PATCH"])
 async def proxy(node_id: str, path: str, request: Request):
-    r = await get_redis()
-    node = await node_get(r, node_id)
+    node = await node_get(storage_node_get, node_id)
     if not node:
         return Response(status_code=404)
 
-    headers = await _agent_headers(node)
+    headers = await agent_headers(node)
     url = node["url"].rstrip("/")
     target = f"{url}/{path}"
     params = dict(request.query_params)
-    body = await request.body()
 
     try:
+        body = await request.body()
         async with httpx.AsyncClient(timeout=30) as client:
             resp = await client.request(
                 method=request.method,
@@ -847,244 +586,34 @@ async def proxy(node_id: str, path: str, request: Request):
         )
 
 
-# terminal_sessions: session_id -> {master_fd, process, scrollback, waiters}
-terminal_sessions = {}
-MAX_SCROLLBACK = 64 * 1024  # 64KB
-
-async def _terminal_reader(session_id: str):
-    """Background task: reads pty output, stores in scrollback, notifies waiters."""
-    sess = terminal_sessions.get(session_id)
-    if not sess:
-        return
-    loop = asyncio.get_running_loop()
-    master_fd = sess['master_fd']
-    while True:
-        fut = loop.create_future()
-        def on_readable(fd=master_fd, f=fut):
-            loop.remove_reader(fd)
-            try:
-                data = os.read(fd, 4096)
-                if not f.done(): f.set_result(data)
-            except OSError as e:
-                if not f.done(): f.set_exception(e)
-        loop.add_reader(master_fd, on_readable)
-        try:
-            data = await fut
-        except (OSError, asyncio.CancelledError):
-            loop.remove_reader(master_fd)
-            break
-        if not data:
-            break
-        sess['scrollback'] += data
-        if len(sess['scrollback']) > MAX_SCROLLBACK:
-            sess['scrollback'] = sess['scrollback'][-MAX_SCROLLBACK:]
-        for w in list(sess['waiters']):
-            w.set()
-    # bash exited — clean up session
-    terminal_sessions.pop(session_id, None)
-
-CLAUDE_SESSIONS_DIR = "/home/youruser/.claude/projects/-home-youruser"
-CODEX_SESSIONS_DIR = "/home/youruser/.codex/sessions"
-
-def _tail_lines(path: str, size: int = 16384) -> str:
-    st = os.stat(path)
-    with open(path, "rb") as f:
-        f.seek(max(0, st.st_size - size))
-        return f.read().decode("utf-8", errors="replace")
-
-def _extract_claude_text(content) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts = [c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text"]
-        return "\n".join(p for p in parts if p)
-    return ""
-
-def _list_claude_sessions() -> list:
-    sessions = []
-    for fname in os.listdir(CLAUDE_SESSIONS_DIR):
-        if not fname.endswith(".jsonl"):
-            continue
-        session_id = fname[:-6]
-        fpath = os.path.join(CLAUDE_SESSIONS_DIR, fname)
-        try:
-            st = os.stat(fpath)
-            last_prompt = ""
-            tail = _tail_lines(fpath, 8192)
-            for line in reversed(tail.splitlines()):
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    d = json.loads(line)
-                except Exception:
-                    continue
-                if d.get("type") == "last-prompt":
-                    last_prompt = d.get("lastPrompt", "")
-                    break
-            if last_prompt:
-                sessions.append({
-                    "session_id": session_id,
-                    "last_prompt": last_prompt,
-                    "modified": int(st.st_mtime),
-                    "source": "claude",
-                    "source_label": "Claude",
-                })
-        except Exception:
-            continue
-    return sessions
-
-def _list_codex_sessions() -> list:
-    sessions = []
-    if not os.path.isdir(CODEX_SESSIONS_DIR):
-        return sessions
-    for root, _, files in os.walk(CODEX_SESSIONS_DIR):
-        for fname in files:
-            if not fname.endswith(".jsonl"):
-                continue
-            fpath = os.path.join(root, fname)
-            try:
-                st = os.stat(fpath)
-                session_id = ""
-                last_prompt = ""
-                cwd = ""
-                with open(fpath, "r", errors="replace") as f:
-                    for line in f:
-                        line = line.strip()
-                        if not line:
-                            continue
-                        try:
-                            d = json.loads(line)
-                        except Exception:
-                            continue
-                        if d.get("type") == "session_meta":
-                            payload = d.get("payload") or {}
-                            session_id = payload.get("id", "")
-                            cwd = payload.get("cwd", "")
-                        elif d.get("type") == "response_item":
-                            payload = d.get("payload") or {}
-                            if payload.get("type") == "message" and payload.get("role") == "user":
-                                for block in payload.get("content") or []:
-                                    if block.get("type") in ("input_text", "text") and block.get("text"):
-                                        last_prompt = block["text"]
-                                        break
-                        if session_id and last_prompt:
-                            break
-                if session_id and last_prompt:
-                    sessions.append({
-                        "session_id": session_id,
-                        "last_prompt": last_prompt,
-                        "modified": int(st.st_mtime),
-                        "cwd": cwd,
-                        "source": "codex",
-                        "source_label": "Codex",
-                    })
-            except Exception:
-                continue
-    return sessions
-
-def _find_claude_session_file(session_id: str) -> str:
-    fname = session_id + ".jsonl"
-    fpath = os.path.join(CLAUDE_SESSIONS_DIR, fname)
-    real = os.path.realpath(fpath)
-    if not real.startswith(CLAUDE_SESSIONS_DIR):
-        raise PermissionError("invalid path")
-    return real
-
-def _find_codex_session_file(session_id: str) -> Optional[str]:
-    if not os.path.isdir(CODEX_SESSIONS_DIR):
-        return None
-    suffix = f"-{session_id}.jsonl"
-    for root, _, files in os.walk(CODEX_SESSIONS_DIR):
-        for fname in files:
-            if fname.endswith(suffix):
-                return os.path.join(root, fname)
-    return None
-
-def _load_claude_history(path: str) -> list:
-    messages = []
-    with open(path, "r", errors="replace") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                d = json.loads(line)
-            except Exception:
-                continue
-            t = d.get("type")
-            if t == "user":
-                text = _extract_claude_text((d.get("message") or {}).get("content", ""))
-                if text:
-                    messages.append({"role": "user", "text": text})
-            elif t == "assistant":
-                blocks = []
-                for block in (d.get("message") or {}).get("content", []):
-                    if not isinstance(block, dict):
-                        continue
-                    if block.get("type") == "text" and block.get("text"):
-                        blocks.append({"type": "text", "text": block["text"]})
-                    elif block.get("type") == "tool_use":
-                        blocks.append({"type": "tool_use", "name": block.get("name", ""), "input": block.get("input", {})})
-                if blocks:
-                    messages.append({"role": "assistant", "blocks": blocks})
-    return messages
-
-def _load_codex_history(path: str) -> list:
-    messages = []
-    with open(path, "r", errors="replace") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                d = json.loads(line)
-            except Exception:
-                continue
-            if d.get("type") != "response_item":
-                continue
-            payload = d.get("payload") or {}
-            if payload.get("type") != "message":
-                continue
-            role = payload.get("role")
-            content = payload.get("content") or []
-            if role == "user":
-                parts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") in ("input_text", "text")]
-                text = "\n".join(p for p in parts if p)
-                if text:
-                    messages.append({"role": "user", "text": text})
-            elif role == "assistant":
-                blocks = []
-                for block in content:
-                    if not isinstance(block, dict):
-                        continue
-                    if block.get("type") in ("output_text", "text") and block.get("text"):
-                        blocks.append({"type": "text", "text": block["text"]})
-                if blocks:
-                    messages.append({"role": "assistant", "blocks": blocks})
-    return messages
+# ── Sessions ──────────────────────────────────────────────────────────────────
 
 @app.get("/api/sessions")
 async def list_sessions():
     try:
-        sessions = _list_claude_sessions() + _list_codex_sessions()
+        claude, codex = await asyncio.gather(
+            asyncio.to_thread(list_claude_sessions),
+            asyncio.to_thread(list_codex_sessions),
+        )
+        sessions = claude + codex
         sessions.sort(key=lambda x: x["modified"], reverse=True)
         return {"sessions": sessions}
     except Exception as e:
         return {"sessions": [], "error": str(e)}
 
+
 @app.get("/api/session/history")
 async def session_history(session_id: str, source: str = "claude"):
     try:
         if source == "codex":
-            path = _find_codex_session_file(session_id)
+            path = find_codex_session_file(session_id)
             if not path:
                 return Response(status_code=404)
-            return {"messages": _load_codex_history(path)}
+            return {"messages": load_codex_history(path)}
         if source != "claude":
             return Response(status_code=400)
-        path = _find_claude_session_file(session_id)
-        return {"messages": _load_claude_history(path)}
+        path, _ = find_claude_session_file(session_id)
+        return {"messages": load_claude_history(path)}
     except FileNotFoundError:
         return Response(status_code=404)
     except PermissionError:
@@ -1096,17 +625,8 @@ async def session_history(session_id: str, source: str = "claude"):
 @app.get("/api/ui/imported-sessions")
 async def get_imported_sessions():
     try:
-        r = await get_redis()
-        raw = await r.get(IMPORTED_SESSIONS_KEY)
-        if not raw:
-            return {"sessions": []}
-        data = json.loads(raw)
-        if not isinstance(data, list):
-            return {"sessions": []}
         sessions = []
-        for item in data:
-            if not isinstance(item, dict):
-                continue
+        for item in await storage_load_imported_sessions():
             try:
                 rec = ImportedSessionRecord(**item)
             except Exception:
@@ -1127,207 +647,53 @@ async def save_imported_sessions(payload: ImportedSessionsPayload):
             if not rec.claudeSessionId:
                 continue
             sessions.append(rec.model_dump())
-        r = await get_redis()
-        await r.set(IMPORTED_SESSIONS_KEY, json.dumps(sessions))
+        await storage_save_imported_sessions(sessions)
         return {"ok": True, "count": len(sessions)}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
+
+# ── File browser ──────────────────────────────────────────────────────────────
+
 @app.get("/api/files")
 async def list_files(path: str = DEFAULT_WORKDIR):
-    real = os.path.realpath(path)
-    if not real.startswith("/home/youruser"):
-        real = DEFAULT_WORKDIR
-    try:
-        entries = []
-        for name in sorted(os.listdir(real)):
-            full = os.path.join(real, name)
-            try:
-                st = os.stat(full)
-                is_dir = stat.S_ISDIR(st.st_mode)
-                entries.append({
-                    "name": name,
-                    "type": "dir" if is_dir else "file",
-                    "size": None if is_dir else st.st_size,
-                    "modified": int(st.st_mtime),
-                    "hidden": name.startswith("."),
-                })
-            except OSError:
-                continue
-        entries.sort(key=lambda x: (x["type"] == "file", x["name"].lower()))
-        return {"path": real, "entries": entries}
-    except PermissionError:
-        return {"path": real, "entries": [], "error": "Permission denied"}
+    return list_files_impl(path)
 
-class MkdirRequest(BaseModel):
-    path: str
-    name: str
 
 @app.post("/api/mkdir")
 async def mkdir(req: MkdirRequest):
-    parent = os.path.realpath(req.path)
-    if not parent.startswith("/home/youruser"):
+    result = mkdir_impl(req)
+    if result is None:
         return Response(status_code=403)
-    name = req.name.strip().replace("/", "").replace("\0", "")
-    if not name:
-        return {"ok": False, "error": "名稱不能為空"}
-    new_dir = os.path.join(parent, name)
-    try:
-        os.makedirs(new_dir, exist_ok=True)
-        return {"ok": True, "path": new_dir}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+    return result
+
 
 @app.get("/api/file/content")
 async def file_content(path: str):
-    real = os.path.realpath(path)
-    if not real.startswith("/home/youruser"):
+    result = file_content_impl(path)
+    if result is None:
         return Response(status_code=403)
-    try:
-        if os.path.getsize(real) > 1024 * 1024:
-            return {"content": None, "error": "檔案太大（>1MB）"}
-        with open(real, "r", errors="replace") as f:
-            return {"content": f.read(), "path": real}
-    except Exception as e:
-        return {"content": None, "error": str(e)}
+    return result
 
-async def _proxy_terminal_ws(websocket: WebSocket, node_id: str, session_id: str):
-    import websockets as _ws
-    r = await get_redis()
-    node = await node_get(r, node_id)
-    if not node:
-        await websocket.close(1008)
-        return
-    token = node.get("token", "")
-    base = node["url"].rstrip("/").replace("https://", "wss://").replace("http://", "ws://")
-    url = f"{base}/ws/terminal" + (f"?session_id={session_id}" if session_id else "")
-    try:
-        async with _ws.connect(url, additional_headers={"Authorization": f"Bearer {token}"}) as remote:
-            async def to_remote():
-                try:
-                    while True:
-                        msg = await websocket.receive()
-                        if msg['type'] == 'websocket.disconnect':
-                            break
-                        if msg.get('bytes'):
-                            await remote.send(msg['bytes'])
-                        elif msg.get('text'):
-                            await remote.send(msg['text'])
-                except Exception:
-                    pass
-                try: await remote.close()
-                except Exception: pass
-            async def to_client():
-                try:
-                    async for msg in remote:
-                        if isinstance(msg, bytes):
-                            await websocket.send_bytes(msg)
-                        else:
-                            await websocket.send_text(msg)
-                except Exception:
-                    pass
-            t1 = asyncio.create_task(to_remote())
-            t2 = asyncio.create_task(to_client())
-            await asyncio.wait([t1, t2], return_when=asyncio.FIRST_COMPLETED)
-            t1.cancel(); t2.cancel()
-    except Exception as e:
-        try: await websocket.send_text(json.dumps({"type": "error", "message": str(e)}))
-        except Exception: pass
-        try: await websocket.close()
-        except Exception: pass
 
+# ── Terminal ──────────────────────────────────────────────────────────────────
 
 @app.websocket("/ws/terminal")
 async def terminal_ws(websocket: WebSocket):
     await websocket.accept()
-    loop = asyncio.get_running_loop()
-
-    # Get or create session
     params = dict(websocket.query_params)
-    session_id = params.get('session_id', '')
-    node_id = params.get('node_id', 'local')
+    node_id = params.get("node_id", "local")
+    session_id = params.get("session_id", "")
 
-    if node_id and node_id != 'local':
-        await _proxy_terminal_ws(websocket, node_id, session_id)
+    if node_id and node_id != "local":
+        await proxy_terminal_ws(
+            websocket, node_id, session_id,
+            lambda nid: node_get(storage_node_get, nid),
+        )
         return
 
-    sess = terminal_sessions.get(session_id) if session_id else None
+    await local_terminal_ws(websocket)
 
-    if not sess:
-        # New session
-        session_id = str(uuid.uuid4())
-        master_fd, slave_fd = pty.openpty()
-        fcntl_lib.ioctl(master_fd, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
-        env = {**os.environ, 'TERM': 'xterm-256color', 'HOME': '/home/youruser', 'SHELL': '/bin/bash'}
-        process = await asyncio.create_subprocess_exec(
-            '/bin/bash', '--login',
-            stdin=slave_fd, stdout=slave_fd, stderr=slave_fd,
-            env=env, cwd='/home/youruser',
-        )
-        os.close(slave_fd)
-        sess = {'master_fd': master_fd, 'process': process, 'scrollback': b'', 'waiters': []}
-        terminal_sessions[session_id] = sess
-        asyncio.create_task(_terminal_reader(session_id))
-
-    # Send session_id to client
-    await websocket.send_text(json.dumps({'type': 'session_id', 'session_id': session_id}))
-
-    # Replay scrollback
-    if sess['scrollback']:
-        await websocket.send_bytes(sess['scrollback'])
-
-    master_fd = sess['master_fd']
-    waiter = asyncio.Event()
-    sess['waiters'].append(waiter)
-
-    async def stream_output():
-        sent = len(sess['scrollback'])
-        while True:
-            waiter.clear()
-            chunk = sess['scrollback'][sent:]
-            if chunk:
-                try:
-                    await websocket.send_bytes(chunk)
-                except Exception:
-                    break
-                sent += len(chunk)
-            if session_id not in terminal_sessions:
-                break
-            try:
-                await asyncio.wait_for(waiter.wait(), timeout=30)
-            except asyncio.TimeoutError:
-                pass
-
-    async def write_input():
-        while True:
-            try:
-                msg = await websocket.receive()
-                if msg['type'] == 'websocket.disconnect':
-                    break
-                if msg.get('bytes'):
-                    os.write(master_fd, msg['bytes'])
-                elif msg.get('text'):
-                    try:
-                        ev = json.loads(msg['text'])
-                        if ev.get('type') == 'resize':
-                            cols = max(1, int(ev.get('cols', 80)))
-                            rows = max(1, int(ev.get('rows', 24)))
-                            fcntl_lib.ioctl(master_fd, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
-                    except (json.JSONDecodeError, ValueError):
-                        os.write(master_fd, msg['text'].encode())
-            except (WebSocketDisconnect, Exception):
-                break
-
-    out_task = asyncio.create_task(stream_output())
-    in_task = asyncio.create_task(write_input())
-    try:
-        await asyncio.wait([out_task, in_task], return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        out_task.cancel()
-        in_task.cancel()
-        try: sess['waiters'].remove(waiter)
-        except ValueError: pass
-        # Do NOT kill process — session stays alive for reconnection
 
 if __name__ == "__main__":
     import uvicorn

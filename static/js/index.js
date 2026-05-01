@@ -99,10 +99,31 @@ function loadSessions() {
   catch { sessions = []; }
   loadDeletedImportedKeys();
 }
+const MAX_STORED_SESSIONS = 50;
 let _saveTimer = null;
 function saveSessions(immediate = false) {
   const doSave = () => {
-    try { localStorage.setItem('claude_sessions', JSON.stringify(sessions)); } catch {}
+    // Keep current session + imported sessions + most recent up to limit
+    const current = sessions.find(s => s.id === currentLocalId);
+    const getTs = s => s.updatedAt || (s.createdAt ? new Date(s.createdAt).getTime() : 0);
+    const toStore = [...sessions]
+      .sort((a, b) => {
+        if (a.id === currentLocalId) return -1;
+        if (b.id === currentLocalId) return 1;
+        if (a.imported && !b.imported) return -1;
+        if (!a.imported && b.imported) return 1;
+        return getTs(b) - getTs(a);
+      })
+      .slice(0, MAX_STORED_SESSIONS);
+    try {
+      localStorage.setItem('claude_sessions', JSON.stringify(toStore));
+    } catch {
+      // If quota exceeded, strip messagesHtml from older sessions and retry
+      try {
+        const slim = toStore.map((s, i) => i < 10 ? s : { ...s, messagesHtml: '' });
+        localStorage.setItem('claude_sessions', JSON.stringify(slim));
+      } catch {}
+    }
   };
   clearTimeout(_saveTimer);
   if (immediate) { doSave(); } else { _saveTimer = setTimeout(doSave, 800); }
@@ -202,7 +223,7 @@ async function loadPersistedImportedSessions() {
         existing.provider = incoming.provider;
         existing.providerLabel = incoming.providerLabel;
         existing.title = existing.title || incoming.title;
-        existing.workdir = existing.workdir || incoming.workdir;
+        existing.workdir = incoming.workdir || existing.workdir;
         existing.nodeId = existing.nodeId || incoming.nodeId;
         existing.nodeName = existing.nodeName || incoming.nodeName;
         existing.updatedAt = Math.max(existing.updatedAt || 0, incoming.updatedAt || 0);
@@ -223,7 +244,7 @@ async function loadPersistedImportedSessions() {
       sessionId = resumableSessionId(next);
       workdirEl.value = next.workdir || '/home/youruser';
       messagesEl.innerHTML = next.messagesHtml || EMPTY_HTML;
-      messagesEl.querySelectorAll('.thinking-dots').forEach(el => el.remove());
+      messagesEl.querySelectorAll('.thinking-row,.thinking-dots,.streaming-cursor').forEach(el => el.remove());
       reattachToolListeners();
     }
     saveSessions(true);
@@ -372,7 +393,7 @@ async function loadImportSessions() {
     const newOnes = (data.sessions || []).filter(s => {
       const key = sessionKey(s.source || 'claude', s.session_id, 'local');
       return !existing.has(key);
-    });
+    }).sort((a, b) => (b.modified || 0) - (a.modified || 0));
     if (newOnes.length === 0) {
       importMeta.textContent = '已同步';
       inner.innerHTML = '<div style="padding:10px 2px;font-size:12px;color:var(--faint);text-align:center">無新 session</div>';
@@ -401,6 +422,7 @@ async function importSession(s) {
   sess.providerLabel = providerLabel(sess.provider);
   sess.title = s.last_prompt.slice(0, 40) || 'Imported';
   sess.workdir = s.cwd || sess.workdir;
+  sess.updatedAt = (s.modified || 0) * 1000;
   sess.imported = true;
   markImportedSessionRestored(sess);
   sessions.unshift(sess);
@@ -439,11 +461,7 @@ async function importSession(s) {
             }
             bubble.appendChild(textEl);
           } else if (block.type === 'tool_use') {
-            const t = document.createElement('div');
-            t.className = 'tool-block';
-            t.innerHTML = `<div class="tool-header"><span>🔧 ${escHtml(block.name)}</span><span class="chevron">▼</span></div><div class="tool-body">${escHtml(JSON.stringify(block.input||{},null,2))}</div>`;
-            t.querySelector('.tool-header').addEventListener('click', () => t.classList.toggle('open'));
-            bubble.appendChild(t);
+            bubble.appendChild(makeToolBlock(block.name, block.input));
           }
         }
         if (rawText) addCopyButton(bubble, () => rawText);
@@ -492,7 +510,7 @@ async function _fetchRemoteNodeSessions(node, innerEl) {
     const res = await fetch(`/api/proxy/${node.id}/api/sessions`);
     if (!res.ok) { innerEl.innerHTML = '<div style="padding:10px 2px;font-size:12px;color:var(--red);text-align:center">載入失敗</div>'; return; }
     const data = await res.json();
-    const all = data.sessions || [];
+    const all = (data.sessions || []).sort((a, b) => (b.modified || 0) - (a.modified || 0));
     if (all.length === 0) {
       innerEl.innerHTML = '<div style="padding:10px 2px;font-size:12px;color:var(--faint);text-align:center">無 session</div>';
       return;
@@ -532,6 +550,7 @@ async function importRemoteSession(node, s) {
   sess.nodeId = node.id;
   sess.nodeName = node.name;
   sess.workdir = s.cwd || sess.workdir;
+  sess.updatedAt = (s.modified || 0) * 1000;
   sess.imported = true;
   markImportedSessionRestored(sess);
   sessions.unshift(sess);
@@ -572,11 +591,7 @@ async function importRemoteSession(node, s) {
             }
             bubble.appendChild(textEl);
           } else if (block.type === 'tool_use') {
-            const t = document.createElement('div');
-            t.className = 'tool-block';
-            t.innerHTML = `<div class="tool-header"><span>🔧 ${escHtml(block.name)}</span><span class="chevron">▼</span></div><div class="tool-body">${escHtml(JSON.stringify(block.input||{},null,2))}</div>`;
-            t.querySelector('.tool-header').addEventListener('click', () => t.classList.toggle('open'));
-            bubble.appendChild(t);
+            bubble.appendChild(makeToolBlock(block.name, block.input));
           }
         }
         if (rawText) addCopyButton(bubble, () => rawText);
@@ -731,7 +746,7 @@ function switchSession(id) {
   sessionId = resumableSessionId(sess);
   workdirEl.value = sess.workdir || '/home/youruser';
   messagesEl.innerHTML = sess.messagesHtml;
-  messagesEl.querySelectorAll('.thinking-dots').forEach(el => el.remove());
+  messagesEl.querySelectorAll('.thinking-row,.thinking-dots,.streaming-cursor').forEach(el => el.remove());
   reattachToolListeners();
   renderSessionList();
   closeSidebar();
@@ -762,13 +777,7 @@ function deleteSession(id) {
   updateContextUI();
 }
 function reattachToolListeners() {
-  messagesEl.querySelectorAll('.tool-block').forEach(block => {
-    const header = block.querySelector('.tool-header');
-    if (!header) return;
-    const fresh = header.cloneNode(true);
-    header.replaceWith(fresh);
-    fresh.addEventListener('click', () => block.classList.toggle('open'));
-  });
+  messagesEl.querySelectorAll('.tool-block').forEach(t => attachToolClickHandler(t));
 }
 
 // ── Helpers ──
@@ -776,6 +785,104 @@ const scrollBottom = () => messagesEl.scrollTop = messagesEl.scrollHeight;
 function escHtml(s) {
   return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 }
+
+// ── Tool block helpers ──
+const TOOL_PREVIEW_LINES = 5;
+
+function toolIcon(name) {
+  const n = (name || '').toLowerCase();
+  if (/bash|shell|exec|run/.test(n)) return '⌨';
+  if (/write|create|edit|update|patch|insert/.test(n)) return '✏';
+  if (/read|view|cat|open|glob/.test(n)) return '📄';
+  if (/search|grep|find|list/.test(n)) return '🔍';
+  if (/todo/.test(n)) return '📋';
+  return '🔧';
+}
+
+function toolSummary(input) {
+  if (!input || typeof input !== 'object') return '';
+  const v = input.command || input.cmd || input.path || input.file_path ||
+            input.file_name || input.pattern || input.query ||
+            Object.values(input).find(x => typeof x === 'string');
+  return v ? String(v).split('\n')[0].slice(0, 60) : '';
+}
+
+function attachToolClickHandler(t) {
+  const header = t.querySelector('.tool-header');
+  if (!header) return;
+  const fresh = header.cloneNode(true);
+  header.replaceWith(fresh);
+  const pre = t.querySelector('.tool-body-pre');
+  const hint = t.querySelector('.tool-more-hint');
+  const fullText = t.dataset.full || '';
+  const lines = fullText.split('\n');
+  const extraCount = Math.max(0, lines.length - TOOL_PREVIEW_LINES);
+  fresh.addEventListener('click', () => {
+    const state = t.dataset.state;
+    if (state === 'collapsed') {
+      t.dataset.state = 'preview';
+      if (pre) pre.textContent = lines.slice(0, TOOL_PREVIEW_LINES).join('\n');
+      if (hint) hint.hidden = false;
+    } else if (state === 'preview') {
+      t.dataset.state = 'expanded';
+      if (pre) pre.textContent = fullText;
+      if (hint) hint.hidden = true;
+    } else {
+      t.dataset.state = 'collapsed';
+    }
+  });
+}
+
+function makeToolBlock(name, input) {
+  const fullText = JSON.stringify(input || {}, null, 2);
+  const lines = fullText.split('\n');
+  const extraCount = Math.max(0, lines.length - TOOL_PREVIEW_LINES);
+
+  const t = document.createElement('div');
+  t.className = 'tool-block';
+  t.dataset.state = 'collapsed';
+  t.dataset.full = fullText;
+
+  const summary = toolSummary(input);
+  const header = document.createElement('div');
+  header.className = 'tool-header';
+  header.innerHTML =
+    `<span class="tool-icon">${toolIcon(name)}</span>` +
+    `<span class="tool-name">${escHtml(name)}</span>` +
+    (summary ? `<span class="tool-summary">${escHtml(summary)}</span>` : '') +
+    `<span class="chevron">›</span>`;
+
+  const body = document.createElement('div');
+  body.className = 'tool-body';
+  const pre = document.createElement('pre');
+  pre.className = 'tool-body-pre';
+  pre.textContent = lines.slice(0, TOOL_PREVIEW_LINES).join('\n');
+  body.appendChild(pre);
+
+  const hint = document.createElement('div');
+  hint.className = 'tool-more-hint';
+  hint.hidden = true;
+  if (extraCount > 0) hint.textContent = `… 還有 ${extraCount} 行`;
+  body.appendChild(hint);
+
+  t.appendChild(header);
+  t.appendChild(body);
+  attachToolClickHandler(t);
+  return t;
+}
+
+function collapseAllToolBlocks() {
+  messagesEl.querySelectorAll('.tool-block[data-state]').forEach(t => {
+    if (t.dataset.state === 'collapsed') return;
+    t.dataset.state = 'collapsed';
+    const pre = t.querySelector('.tool-body-pre');
+    const hint = t.querySelector('.tool-more-hint');
+    const lines = (t.dataset.full || '').split('\n');
+    if (pre) pre.textContent = lines.slice(0, TOOL_PREVIEW_LINES).join('\n');
+    if (hint) hint.hidden = true;
+  });
+}
+
 function addUserMsg(text) {
   const d = document.createElement("div");
   d.className = "msg user";
@@ -789,7 +896,7 @@ function createAssistantBubble(showThinking = true) {
   const b = document.createElement("div");
   b.className = "msg-bubble";
   if (showThinking) {
-    b.innerHTML = '<div class="thinking-dots"><span></span><span></span><span></span></div>';
+    b.innerHTML = '<div class="thinking-row"><div class="thinking-dots"><span></span><span></span><span></span></div><span class="thinking-label">思考中</span></div>';
   }
   d.appendChild(b);
   messagesEl.appendChild(d);
@@ -797,6 +904,8 @@ function createAssistantBubble(showThinking = true) {
   return b;
 }
 function clearThinkingDots(bubble) {
+  const row = bubble.querySelector('.thinking-row');
+  if (row) row.remove();
   const dots = bubble.querySelector('.thinking-dots');
   if (dots) dots.remove();
 }
@@ -825,17 +934,23 @@ function addCopyButton(bubble, getText) {
   actions.appendChild(btn);
   bubble.parentElement.appendChild(actions);
 }
+function setSendBtnIcon(stop) {
+  const si = document.getElementById('send-icon');
+  const xi = document.getElementById('stop-icon');
+  if (si) si.style.display = stop ? 'none' : '';
+  if (xi) xi.style.display = stop ? '' : 'none';
+}
 function setRunning(localId, v) {
   getSS(localId).running = v;
   if (localId !== currentLocalId) return;
-  sendBtn.textContent = v ? "■" : "▶";
+  setSendBtnIcon(v);
   sendBtn.classList.toggle("stop", v);
   statusEl.textContent = v ? "執行中" : "待機中";
   statusEl.className = v ? "running" : "";
 }
 function updateUIForSession(localId) {
   const v = getSS(localId).running;
-  sendBtn.textContent = v ? "■" : "▶";
+  setSendBtnIcon(v);
   sendBtn.classList.toggle("stop", v);
   statusEl.textContent = v ? "執行中" : "待機中";
   statusEl.className = v ? "running" : "";
@@ -868,7 +983,7 @@ async function stopTask() {
   }
   const last = [...messagesEl.querySelectorAll('.msg.assistant')].pop();
   const bubble = last && last.querySelector('.msg-bubble');
-  if (bubble && bubble.querySelector('.thinking-dots')) {
+  if (bubble && (bubble.querySelector('.thinking-row') || bubble.querySelector('.thinking-dots'))) {
     bubble.innerHTML = '<div class="error-block">已中斷</div>';
   }
 }
@@ -879,6 +994,7 @@ async function streamTask(taskId, bubble, localId) {
   let textEl = null;
   let rawText = "";
   let taskDone = false;
+  let cursorEl = null;
   const myStreamId = ++ss.streamId;
 
   ss.abortCtrl = new AbortController();
@@ -948,9 +1064,9 @@ async function streamTask(taskId, bubble, localId) {
       return;
     }
 
-    // Keep thinking dots if already present (fresh bubble), or add them for reconnection
-    if (!bubble.querySelector('.thinking-dots')) {
-      bubble.innerHTML = '<div class="thinking-dots"><span></span><span></span><span></span></div>';
+    // Keep thinking animation if already present (fresh bubble), or add for reconnection
+    if (!bubble.querySelector('.thinking-row') && !bubble.querySelector('.thinking-dots')) {
+      bubble.innerHTML = '<div class="thinking-row"><div class="thinking-dots"><span></span><span></span><span></span></div><span class="thinking-label">思考中</span></div>';
     }
 
     const reader = res.body.getReader();
@@ -980,6 +1096,7 @@ async function streamTask(taskId, bubble, localId) {
 
   function finalize() {
     if (myStreamId !== ss.streamId) return; // stale stream, ignore
+    if (cursorEl) { cursorEl.remove(); cursorEl = null; }
     ss.abortCtrl = null; ss.procId = null;
     if (localId === currentLocalId) scrollBottom();
     if (rawText) addCopyButton(bubble, () => rawText);
@@ -992,7 +1109,7 @@ async function streamTask(taskId, bubble, localId) {
     }
     // If task done but bubble still shows thinking dots (events already expired on agent),
     // clear dots and restore: SW cache first, then session history.
-    if (taskDone && bubble.querySelector('.thinking-dots')) {
+    if (taskDone && (bubble.querySelector('.thinking-row') || bubble.querySelector('.thinking-dots'))) {
       clearThinkingDots(bubble);
       const s = sessions.find(x => x.id === localId);
       (async () => {
@@ -1091,15 +1208,21 @@ async function streamTask(taskId, bubble, localId) {
           } else {
             textEl.textContent = block.text;
           }
+          // Ensure cursor stays at end after textEl update
+          if (cursorEl && cursorEl.parentNode === bubble) {
+            bubble.appendChild(cursorEl);
+          }
+          if (!cursorEl) {
+            cursorEl = document.createElement("span");
+            cursorEl.className = "streaming-cursor";
+            cursorEl.textContent = "▍";
+            bubble.appendChild(cursorEl);
+          }
           if (localId === currentLocalId) scrollBottom();
         }
         if (block.type === "tool_use") {
           clearThinkingDots(bubble);
-          const t = document.createElement("div");
-          t.className = "tool-block";
-          t.innerHTML = `<div class="tool-header"><span>🔧 ${escHtml(block.name)}</span><span class="chevron">▼</span></div><div class="tool-body">${escHtml(JSON.stringify(block.input||{},null,2))}</div>`;
-          t.querySelector(".tool-header").addEventListener("click", () => t.classList.toggle("open"));
-          bubble.appendChild(t);
+          bubble.appendChild(makeToolBlock(block.name, block.input));
           if (localId === currentLocalId) scrollBottom();
         }
       }
@@ -1139,6 +1262,7 @@ async function send() {
   const placeholder = messagesEl.querySelector('.empty-state');
   if (placeholder) placeholder.remove();
 
+  collapseAllToolBlocks();
   addUserMsg(msg);
   updateContextUI();
   setRunning(myLocalId, true);
@@ -1206,7 +1330,7 @@ if (sessions.length === 0) {
   sessionId = resumableSessionId(mostRecent);
   workdirEl.value = mostRecent.workdir || '/home/youruser';
   messagesEl.innerHTML = mostRecent.messagesHtml;
-  messagesEl.querySelectorAll('.thinking-dots').forEach(el => el.remove());
+  messagesEl.querySelectorAll('.thinking-row,.thinking-dots,.streaming-cursor').forEach(el => el.remove());
   reattachToolListeners();
   setTimeout(() => scrollBottom(), 50);
 }
@@ -1294,7 +1418,7 @@ updateContextUI();
       // If this is the current session, refresh the view
       if (sess.id === currentLocalId) {
         messagesEl.innerHTML = sess.messagesHtml;
-        messagesEl.querySelectorAll('.thinking-dots').forEach(el => el.remove());
+        messagesEl.querySelectorAll('.thinking-row,.thinking-dots,.streaming-cursor').forEach(el => el.remove());
         reattachToolListeners();
         setTimeout(() => scrollBottom(), 50);
       }
@@ -1405,7 +1529,7 @@ function reconnectIfNeeded() {
     // Safety net: if still loading after 8s, restore from session history
     setTimeout(async () => {
       if (!running() || currentLocalId !== myLocalId) return;
-      if (!bubble.querySelector('.thinking-dots')) return;
+      if (!bubble.querySelector('.thinking-row') && !bubble.querySelector('.thinking-dots')) return;
       const ss2 = getSS(myLocalId);
       if (ss2.abortCtrl) { ss2.abortCtrl.abort(); ss2.abortCtrl = null; }
       setRunning(myLocalId, false);
@@ -1807,118 +1931,138 @@ function openProviderModal(currentProvider) {
   });
 }
 
-// ── Workdir picker modal ──
-let wdCurPath = '/home/youruser';
-let wdNodeId = 'local';
-let wdResolve = null;
+// ── File browser panel ──
+let fbCurPath = '/home/youruser';
+let fbNodeId = 'local';
+let fbViewingFile = false;
 
-function wdFilesUrl(path) {
-  if (wdNodeId && wdNodeId !== 'local') {
-    return `/api/proxy/${encodeURIComponent(wdNodeId)}/api/files?path=${encodeURIComponent(path)}`;
+function fbFilesUrl(path) {
+  if (fbNodeId && fbNodeId !== 'local') {
+    return `/api/proxy/${encodeURIComponent(fbNodeId)}/api/files?path=${encodeURIComponent(path)}`;
   }
   return '/api/files?path=' + encodeURIComponent(path);
 }
 
-function wdMkdirUrl() {
-  if (wdNodeId && wdNodeId !== 'local') {
-    return `/api/proxy/${encodeURIComponent(wdNodeId)}/api/mkdir`;
+function fbFileContentUrl(path) {
+  if (fbNodeId && fbNodeId !== 'local') {
+    return `/api/proxy/${encodeURIComponent(fbNodeId)}/api/file/content?path=${encodeURIComponent(path)}`;
   }
-  return '/api/mkdir';
+  return '/api/file/content?path=' + encodeURIComponent(path);
 }
 
-async function wdLoadDir(path) {
-  wdCurPath = path;
-  document.getElementById('wd-path-text').textContent = path;
-  document.getElementById('wd-path-back').disabled = false;
-  const list = document.getElementById('wd-list');
-  list.innerHTML = '<div style="padding:16px;text-align:center;color:var(--faint);font-size:12px">載入中...</div>';
-  const res = await fetch(wdFilesUrl(path));
-  const data = await res.json();
-  if (data.path && data.path !== path) { wdCurPath = data.path; document.getElementById('wd-path-text').textContent = data.path; }
-  list.innerHTML = '';
-  const dirs = (data.entries || []).filter(e => e.type === 'dir');
-  if (!dirs.length) {
-    list.innerHTML = '<div style="padding:16px;text-align:center;color:var(--faint);font-size:12px">此目錄無子資料夾</div>';
-    return;
-  }
-  for (const d of dirs) {
-    const row = document.createElement('div');
-    row.className = 'wd-dir-entry';
-    row.innerHTML = `<span>📁</span><span class="${d.hidden ? 'wd-dir-hidden' : ''}">${escHtml(d.name)}</span><span style="margin-left:auto;color:var(--faint);font-size:12px">›</span>`;
-    row.addEventListener('click', () => wdLoadDir(path + '/' + d.name));
-    list.appendChild(row);
-  }
+function fmtSize(bytes) {
+  if (bytes == null) return '';
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
-function openWorkdirModal(nodeId) {
-  return new Promise((resolve, reject) => {
-    wdResolve = resolve;
-    wdNodeId = nodeId || 'local';
-    wdCurPath = '/home/youruser';
-    document.getElementById('wd-mkdir-input-wrap').classList.remove('open');
-    document.getElementById('wd-mkdir-input').value = '';
-    document.getElementById('wd-overlay').classList.add('open');
-    // For remote nodes start at root (API will redirect to its default)
-    const startPath = wdNodeId === 'local' ? '/home/youruser' : '/';
-    wdLoadDir(startPath);
+function fbFileIcon(name) {
+  const ext = name.split('.').pop().toLowerCase();
+  const map = {
+    js: '🟨', ts: '🔷', py: '🐍', go: '🔵', rs: '🦀',
+    html: '🌐', css: '🎨', json: '📋', md: '📝', txt: '📄',
+    sh: '⚙', yaml: '📋', yml: '📋', toml: '📋', env: '🔑',
+    png: '🖼', jpg: '🖼', jpeg: '🖼', gif: '🖼', svg: '🖼', ico: '🖼',
+    pdf: '📕', zip: '📦', gz: '📦', tar: '📦',
+    db: '🗄', sqlite: '🗄', sql: '🗄',
+  };
+  return map[ext] || '📄';
+}
 
-    const onCancel = () => { cleanup(); reject(); };
-    const onConfirm = () => { cleanup(); resolve(wdCurPath); };
-    const onClose = () => { cleanup(); reject(); };
-    const onBack = () => {
-      const parent = wdCurPath.split('/').slice(0, -1).join('/') || '/';
-      wdLoadDir(parent || '/');
-    };
-    const onMkdir = () => {
-      const wrap = document.getElementById('wd-mkdir-input-wrap');
-      wrap.classList.toggle('open');
-      if (wrap.classList.contains('open')) document.getElementById('wd-mkdir-input').focus();
-    };
-    const onMkdirOk = async () => {
-      const name = document.getElementById('wd-mkdir-input').value.trim();
-      if (!name) return;
-      const res = await fetch(wdMkdirUrl(), {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({path: wdCurPath, name})
-      });
-      const data = await res.json();
-      if (data.ok) {
-        document.getElementById('wd-mkdir-input').value = '';
-        document.getElementById('wd-mkdir-input-wrap').classList.remove('open');
-        await wdLoadDir(wdCurPath);
-        wdLoadDir(data.path);
-      } else {
-        alert(data.error || '建立失敗');
-      }
-    };
-    const onOverlayClick = (e) => { if (e.target === document.getElementById('wd-overlay')) onCancel(); };
-    const onKeydown = (e) => {
-      if (e.key === 'Escape') onCancel();
-      if (e.key === 'Enter' && document.getElementById('wd-mkdir-input-wrap').classList.contains('open')) onMkdirOk();
-    };
-
-    function cleanup() {
-      document.getElementById('wd-overlay').classList.remove('open');
-      document.getElementById('wd-cancel-btn').removeEventListener('click', onCancel);
-      document.getElementById('wd-confirm-btn').removeEventListener('click', onConfirm);
-      document.getElementById('wd-close-btn').removeEventListener('click', onClose);
-      document.getElementById('wd-path-back').removeEventListener('click', onBack);
-      document.getElementById('wd-mkdir-btn').removeEventListener('click', onMkdir);
-      document.getElementById('wd-mkdir-ok').removeEventListener('click', onMkdirOk);
-      document.getElementById('wd-overlay').removeEventListener('click', onOverlayClick);
-      document.removeEventListener('keydown', onKeydown);
+async function fbLoadDir(path) {
+  fbCurPath = path;
+  fbViewingFile = false;
+  const panel = document.getElementById('files-panel');
+  panel.classList.remove('viewing');
+  document.getElementById('files-path-text').textContent = path;
+  document.getElementById('files-back-btn').disabled = (path === '/');
+  const list = document.getElementById('files-list');
+  list.innerHTML = '<div style="padding:20px;text-align:center;color:var(--faint);font-size:12px">載入中...</div>';
+  try {
+    const res = await fetch(fbFilesUrl(path));
+    const data = await res.json();
+    if (data.path && data.path !== path) {
+      fbCurPath = data.path;
+      document.getElementById('files-path-text').textContent = data.path;
     }
-
-    document.getElementById('wd-cancel-btn').addEventListener('click', onCancel);
-    document.getElementById('wd-confirm-btn').addEventListener('click', onConfirm);
-    document.getElementById('wd-close-btn').addEventListener('click', onClose);
-    document.getElementById('wd-path-back').addEventListener('click', onBack);
-    document.getElementById('wd-mkdir-btn').addEventListener('click', onMkdir);
-    document.getElementById('wd-mkdir-ok').addEventListener('click', onMkdirOk);
-    document.getElementById('wd-overlay').addEventListener('click', onOverlayClick);
-    document.addEventListener('keydown', onKeydown);
-  });
+    list.innerHTML = '';
+    const entries = data.entries || [];
+    if (!entries.length) {
+      list.innerHTML = '<div style="padding:20px;text-align:center;color:var(--faint);font-size:12px">此目錄為空</div>';
+      return;
+    }
+    for (const e of entries) {
+      const row = document.createElement('div');
+      if (e.type === 'dir') {
+        row.className = 'fb-entry fb-dir';
+        row.innerHTML = `<span class="fb-icon">📁</span><span class="fb-name${e.hidden ? ' fb-hidden' : ''}">${escHtml(e.name)}</span><span class="fb-chevron">›</span>`;
+        row.addEventListener('click', () => fbLoadDir(fbCurPath + '/' + e.name));
+      } else {
+        row.className = 'fb-entry fb-file';
+        row.innerHTML = `<span class="fb-icon">${fbFileIcon(e.name)}</span><span class="fb-name${e.hidden ? ' fb-hidden' : ''}">${escHtml(e.name)}</span><span class="fb-meta">${fmtSize(e.size)}</span>`;
+        row.addEventListener('click', () => fbOpenFile(fbCurPath + '/' + e.name, e.name));
+      }
+      list.appendChild(row);
+    }
+  } catch {
+    list.innerHTML = '<div style="padding:20px;text-align:center;color:var(--red);font-size:12px">載入失敗</div>';
+  }
 }
+
+async function fbOpenFile(path, name) {
+  fbViewingFile = true;
+  const panel = document.getElementById('files-panel');
+  panel.classList.add('viewing');
+  document.getElementById('files-back-btn').disabled = false;
+  document.getElementById('files-path-text').textContent = path;
+  document.getElementById('file-viewer-name').textContent = name;
+  const content = document.getElementById('file-viewer-content');
+  content.textContent = '載入中...';
+  try {
+    const res = await fetch(fbFileContentUrl(path));
+    const data = await res.json();
+    if (data.error) {
+      content.textContent = data.error;
+    } else {
+      content.textContent = data.content ?? '';
+    }
+  } catch {
+    content.textContent = '載入失敗';
+  }
+}
+
+function openFileBrowser(nodeId, startPath) {
+  fbNodeId = nodeId || 'local';
+  fbViewingFile = false;
+  document.getElementById('files-panel').classList.add('open');
+  document.getElementById('files-panel').classList.remove('viewing');
+  fbLoadDir(startPath || '/home/youruser');
+}
+
+function closeFilesBrowser() {
+  document.getElementById('files-panel').classList.remove('open');
+  document.getElementById('files-panel').classList.remove('viewing');
+  fbViewingFile = false;
+}
+
+document.getElementById('files-back-btn').addEventListener('click', () => {
+  if (fbViewingFile) {
+    fbViewingFile = false;
+    document.getElementById('files-panel').classList.remove('viewing');
+    document.getElementById('files-path-text').textContent = fbCurPath;
+    document.getElementById('files-back-btn').disabled = (fbCurPath === '/');
+  } else {
+    const parent = fbCurPath.split('/').slice(0, -1).join('/') || '/';
+    fbLoadDir(parent);
+  }
+});
+document.getElementById('files-close').addEventListener('click', closeFilesBrowser);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('files-panel').classList.contains('open')) {
+    closeFilesBrowser();
+  }
+});
 
 // ── Event listeners ──
 if ('serviceWorker' in navigator) {
@@ -1931,15 +2075,11 @@ document.getElementById("sidebar-close").addEventListener("click", closeSidebar)
 document.getElementById("sidebar-overlay").addEventListener("click", closeSidebar);
 document.getElementById("sidebar-new-btn").addEventListener("click", newSession);
 document.getElementById("new-btn").addEventListener("click", openSidebar);
-document.getElementById("files-btn").addEventListener("click", async () => {
+document.getElementById("files-btn").addEventListener("click", () => {
   const sess = sessions.find(s => s.id === currentLocalId);
   const nodeId = sess ? (sess.nodeId || 'local') : 'local';
-  try {
-    const newDir = await openWorkdirModal(nodeId);
-    workdirEl.value = newDir;
-    if (sess) { sess.workdir = newDir; saveSessions(); }
-    updateContextUI();
-  } catch { /* cancelled */ }
+  const startPath = (sess && sess.workdir) ? sess.workdir : '/home/youruser';
+  openFileBrowser(nodeId, startPath);
 });
 document.getElementById("terminal-btn").addEventListener("click", openTerminal);
 sendBtn.addEventListener("click", () => { if (running()) stopTask(); else send(); });

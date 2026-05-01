@@ -11,3 +11,4 @@ push_subscriptions.json
 vapid_private.pem
 
 .claude/settings.local.json
+nexus-agent.tar.gz
