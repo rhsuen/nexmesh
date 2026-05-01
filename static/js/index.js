@@ -118,7 +118,7 @@ function saveSessions(immediate = false) {
     try {
       localStorage.setItem('claude_sessions', JSON.stringify(toStore));
     } catch {
-      // If quota exceeded, strip messagesHtml from older sessions and retry
+      // If quota exceeded, strip messages from older sessions and retry
       try {
         const slim = toStore.map((s, i) => i < 10 ? s : { ...s, messages: [] });
         localStorage.setItem('claude_sessions', JSON.stringify(slim));
@@ -168,7 +168,6 @@ function normalizeSession(sess) {
     nodeId: sess.nodeId || 'local',
     nodeName: sess.nodeName || (sess.nodeId && sess.nodeId !== 'local' ? sess.nodeId : 'Local'),
     messages: Array.isArray(sess.messages) ? sess.messages : [],
-    messagesHtml: typeof sess.messagesHtml === 'string' && sess.messagesHtml ? sess.messagesHtml : EMPTY_HTML,
     imported: !!sess.imported,
   };
 }
@@ -244,7 +243,7 @@ async function loadPersistedImportedSessions() {
       currentLocalId = next.id;
       sessionId = resumableSessionId(next);
       workdirEl.value = next.workdir || '/home/youruser';
-      renderMessages(next.messages, next.messagesHtml);
+      renderMessages(next.messages);
     }
     saveSessions(true);
     renderSessionList();
@@ -449,13 +448,13 @@ async function importSession(s) {
     const res = await fetch(historyUrlForSession(sess));
     const data = await res.json();
     sess.messages = _historyToMessages(data.messages || []);
-    renderMessages(sess.messages, sess.messagesHtml);
+    renderMessages(sess.messages);
     saveSessions(true);
     persistImportedSessions();
     updateContextUI();
     scrollBottom();
   } catch(e) {
-    renderMessages(sess.messages, sess.messagesHtml);
+    renderMessages(sess.messages);
     updateContextUI();
   }
   refreshSidebarIfOpen();
@@ -550,13 +549,13 @@ async function importRemoteSession(node, s) {
     const res = await fetch(historyUrlForSession(sess, node.id));
     const data = await res.json();
     sess.messages = _historyToMessages(data.messages || []);
-    renderMessages(sess.messages, sess.messagesHtml);
+    renderMessages(sess.messages);
     saveSessions(true);
     persistImportedSessions();
     updateContextUI();
     scrollBottom();
   } catch(e) {
-    renderMessages(sess.messages, sess.messagesHtml);
+    renderMessages(sess.messages);
     updateContextUI();
   }
   refreshSidebarIfOpen();
@@ -697,7 +696,7 @@ function switchSession(id) {
   currentLocalId = id;
   sessionId = resumableSessionId(sess);
   workdirEl.value = sess.workdir || '/home/youruser';
-  renderMessages(sess.messages, sess.messagesHtml);
+  renderMessages(sess.messages);
   renderSessionList();
   closeSidebar();
   updateUIForSession(currentLocalId);
@@ -819,13 +818,9 @@ messagesEl.addEventListener('click', e => {
   }
 });
 
-function renderMessages(msgs, fallbackHtml) {
+function renderMessages(msgs) {
   if (!Array.isArray(msgs) || msgs.length === 0) {
-    if (fallbackHtml && fallbackHtml !== EMPTY_HTML) {
-      messagesEl.innerHTML = fallbackHtml;
-    } else {
-      messagesEl.innerHTML = EMPTY_HTML;
-    }
+    messagesEl.innerHTML = EMPTY_HTML;
     return;
   }
   messagesEl.innerHTML = '';
@@ -1417,7 +1412,7 @@ if (sessions.length === 0) {
   currentLocalId = mostRecent.id;
   sessionId = resumableSessionId(mostRecent);
   workdirEl.value = mostRecent.workdir || '/home/youruser';
-  renderMessages(mostRecent.messages, mostRecent.messagesHtml);
+  renderMessages(mostRecent.messages);
   setTimeout(() => scrollBottom(), 50);
 }
 renderSessionList();
@@ -1453,7 +1448,7 @@ updateContextUI();
       if (lastUser) sess.title = lastUser.text.slice(0, 40) + (lastUser.text.length > 40 ? '…' : '');
       changed = true;
       if (sess.id === currentLocalId) {
-        renderMessages(sess.messages, sess.messagesHtml);
+        renderMessages(sess.messages);
         setTimeout(() => scrollBottom(), 50);
       }
     } catch {}

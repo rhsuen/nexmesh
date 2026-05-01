@@ -210,6 +210,19 @@ def find_codex_session_file(session_id: str) -> Optional[str]:
     return None
 
 
+_INTERNAL_PREFIXES = (
+    "<local-command-caveat>",
+    "<command-name>",
+    "<environment_context>",
+    "<user-prompt-submit-hook>",
+    "<system-reminder>",
+)
+
+def _is_internal_message(text: str) -> bool:
+    stripped = text.lstrip()
+    return any(stripped.startswith(p) for p in _INTERNAL_PREFIXES)
+
+
 def load_claude_history(path: str) -> list:
     messages = []
     with open(path, "r", errors="replace") as f:
@@ -224,7 +237,7 @@ def load_claude_history(path: str) -> list:
             t = d.get("type")
             if t == "user":
                 text = _extract_claude_text((d.get("message") or {}).get("content", ""))
-                if text:
+                if text and not _is_internal_message(text):
                     messages.append({"role": "user", "text": text})
             elif t == "assistant":
                 blocks = []
