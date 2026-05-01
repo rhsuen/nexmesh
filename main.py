@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, StreamingResponse, Response
+from fastapi.staticfiles import StaticFiles
 import pty, struct, termios
 import fcntl as fcntl_lib
 from fastapi.templating import Jinja2Templates
@@ -43,6 +44,7 @@ async def _cleanup_stale_tasks():
 
 app = FastAPI(lifespan=lifespan)
 templates = Jinja2Templates(directory="templates")
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # In-memory: only process handles (can't serialize subprocess)
 processes = {}  # task_id -> asyncio.subprocess.Process
@@ -50,7 +52,6 @@ processes = {}  # task_id -> asyncio.subprocess.Process
 REDIS_URL = "redis://localhost:6379"
 TASK_TTL = 86400  # 24 hours
 IMPORTED_SESSIONS_KEY = "nexus:ui:imported_sessions"
-IMPORTED_SESSIONS_DELETED_KEY = "nexus:ui:deleted_imported_sessions"
 
 # Global connection pool — shared across all requests
 _redis_pool: Optional[aioredis.Redis] = None
@@ -160,15 +161,29 @@ self.addEventListener('notificationclick', e => {
     if (clients.openWindow) return clients.openWindow('/');
   }));
 });
+const taskWatchers = new Map();
 self.addEventListener('message', e => {
-  if (e.data && e.data.type === 'watchTask') {
+  if (!e.data) return;
+  if (e.data.type === 'watchTask') {
     watchTask(e.data.taskId);
+  } else if (e.data.type === 'cancelWatchTask') {
+    cancelWatchTask(e.data.taskId);
   }
 });
+function cancelWatchTask(taskId) {
+  const ctl = taskWatchers.get(taskId);
+  if (ctl) {
+    ctl.abort();
+    taskWatchers.delete(taskId);
+  }
+}
 async function watchTask(taskId) {
   let resultText = '';
+  cancelWatchTask(taskId);
+  const ctl = new AbortController();
+  taskWatchers.set(taskId, ctl);
   try {
-    const res = await fetch('/api/stream/' + taskId);
+    const res = await fetch('/api/stream/' + taskId, {signal: ctl.signal});
     if (!res.ok) return;
     const reader = res.body.getReader();
     const dec = new TextDecoder();
@@ -206,10 +221,16 @@ async function watchTask(taskId) {
               list.forEach(c => c.postMessage({type:'swNotified', taskId}));
             }
           }
+          if (ev.type === 'done' || ev.type === 'error') {
+            taskWatchers.delete(taskId);
+          }
         } catch {}
       }
     }
   } catch {}
+  finally {
+    if (taskWatchers.get(taskId) === ctl) taskWatchers.delete(taskId);
+  }
 }
 """
 
@@ -236,6 +257,7 @@ class ChatRequest(BaseModel):
     session_id: str = ""
     node_id: str = "local"
     provider: str = "claude"
+    client_task_id: str = ""
 
 
 class ImportedSessionRecord(BaseModel):
@@ -256,7 +278,6 @@ class ImportedSessionRecord(BaseModel):
 
 class ImportedSessionsPayload(BaseModel):
     sessions: list[ImportedSessionRecord]
-    deletedKeys: list[str] = []
 
 class AbortRequest(BaseModel):
     proc_id: str
@@ -389,7 +410,9 @@ async def run_task(task_id: str, message: str, workdir: str, session_id: str, pr
             err = stderr.decode("utf-8", errors="replace").strip()
             if provider == "codex":
                 err = _filter_codex_stderr(err, provider_session_id)
-            if err and not (provider == "codex" and saw_assistant_output):
+            task_status = await task_get_status(r, task_id)
+            aborted = task_status == "aborted"
+            if err and not aborted and not (provider == "codex" and saw_assistant_output):
                 await push(json.dumps({"type": "error", "message": err}))
         if process.returncode is None:
             try:
@@ -403,6 +426,10 @@ async def run_task(task_id: str, message: str, workdir: str, session_id: str, pr
 
     finally:
         processes.pop(task_id, None)
+        task_status = await task_get_status(r, task_id)
+        aborted = task_status == "aborted"
+        if aborted:
+            return
         if provider == "codex":
             await push(json.dumps({"type": "result", "result": result_text, "session_id": provider_session_id}))
         await push(json.dumps({"type": "done"}))
@@ -579,7 +606,13 @@ async def _agent_headers(node: dict) -> dict:
 async def route_chat_remote(node: dict, req: ChatRequest) -> dict:
     headers = await _agent_headers(node)
     url = node["url"].rstrip("/")
-    payload = {"message": req.message, "workdir": req.workdir, "session_id": req.session_id, "provider": req.provider}
+    payload = {
+        "message": req.message,
+        "workdir": req.workdir,
+        "session_id": req.session_id,
+        "provider": req.provider,
+        "client_task_id": req.client_task_id,
+    }
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(f"{url}/api/chat", json=payload, headers=headers)
         resp.raise_for_status()
@@ -630,7 +663,7 @@ async def chat(req: ChatRequest):
         await r.set(f"nexus:task:{task_id}:node", req.node_id, ex=TASK_TTL)
         return {"task_id": task_id, "node_id": req.node_id}
 
-    task_id = str(uuid.uuid4())
+    task_id = req.client_task_id or str(uuid.uuid4())
     await task_set_status(r, task_id, "running")
     asyncio.create_task(run_task(task_id, req.message, req.workdir, req.session_id, req.provider))
     return {"task_id": task_id, "node_id": "local"}
@@ -733,6 +766,9 @@ async def stream_task(task_id: str):
                     # clears activeTaskId even if the task ended without one.
                     yield f"data: {json.dumps({'type': 'done'})}\n\n"
                     break
+                if status == "aborted":
+                    yield f"data: {json.dumps({'type': 'aborted'})}\n\n"
+                    break
 
                 try:
                     msg = await asyncio.wait_for(sub.get_message(ignore_subscribe_messages=True, timeout=1), timeout=30)
@@ -771,8 +807,8 @@ async def abort(req: AbortRequest):
             proc.kill()
         except Exception:
             pass
-    await task_set_status(r, req.proc_id, "done")
-    await r.publish(f"task:{req.proc_id}", "done")
+    await task_set_status(r, req.proc_id, "aborted")
+    await task_push(r, req.proc_id, json.dumps({"type": "aborted"}))
     return {"ok": True}
 
 
@@ -1063,10 +1099,10 @@ async def get_imported_sessions():
         r = await get_redis()
         raw = await r.get(IMPORTED_SESSIONS_KEY)
         if not raw:
-            return {"sessions": [], "deletedKeys": []}
+            return {"sessions": []}
         data = json.loads(raw)
         if not isinstance(data, list):
-            return {"sessions": [], "deletedKeys": []}
+            return {"sessions": []}
         sessions = []
         for item in data:
             if not isinstance(item, dict):
@@ -1077,9 +1113,9 @@ async def get_imported_sessions():
                 continue
             if rec.claudeSessionId:
                 sessions.append(rec.model_dump())
-        return {"sessions": sessions, "deletedKeys": []}
+        return {"sessions": sessions}
     except Exception as e:
-        return {"sessions": [], "deletedKeys": [], "error": str(e)}
+        return {"sessions": [], "error": str(e)}
 
 
 @app.post("/api/ui/imported-sessions")
@@ -1093,8 +1129,7 @@ async def save_imported_sessions(payload: ImportedSessionsPayload):
             sessions.append(rec.model_dump())
         r = await get_redis()
         await r.set(IMPORTED_SESSIONS_KEY, json.dumps(sessions))
-        await r.delete(IMPORTED_SESSIONS_DELETED_KEY)
-        return {"ok": True, "count": len(sessions), "deletedCount": 0}
+        return {"ok": True, "count": len(sessions)}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 

@@ -742,4 +742,4 @@ if __name__ == "__main__":
 
     logging.basicConfig(level=logging.INFO)
     port = int(os.environ.get("AGENT_PORT", "8001"))
-    uvicorn.run("agent:app", host="0.0.0.0", port=port, reload=False)
+    uvicorn.run(app, host="0.0.0.0", port=port, reload=False)
