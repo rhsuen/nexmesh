@@ -120,7 +120,7 @@ function saveSessions(immediate = false) {
     } catch {
       // If quota exceeded, strip messagesHtml from older sessions and retry
       try {
-        const slim = toStore.map((s, i) => i < 10 ? s : { ...s, messagesHtml: '' });
+        const slim = toStore.map((s, i) => i < 10 ? s : { ...s, messages: [] });
         localStorage.setItem('claude_sessions', JSON.stringify(slim));
       } catch {}
     }
@@ -167,6 +167,7 @@ function normalizeSession(sess) {
     workdir: sess.workdir || '/home/youruser',
     nodeId: sess.nodeId || 'local',
     nodeName: sess.nodeName || (sess.nodeId && sess.nodeId !== 'local' ? sess.nodeId : 'Local'),
+    messages: Array.isArray(sess.messages) ? sess.messages : [],
     messagesHtml: typeof sess.messagesHtml === 'string' && sess.messagesHtml ? sess.messagesHtml : EMPTY_HTML,
     imported: !!sess.imported,
   };
@@ -208,7 +209,7 @@ async function loadPersistedImportedSessions() {
       sessions.length === 1 &&
       !sessions[0].claudeSessionId &&
       sessions[0].title === '新對話' &&
-      sessions[0].messagesHtml === EMPTY_HTML;
+      sessions[0].messages.length === 0;
     let changed = false;
     for (const raw of saved) {
       const incoming = normalizeSession({ ...raw, imported: true });
@@ -233,7 +234,7 @@ async function loadPersistedImportedSessions() {
       }
     }
     if (hadOnlyBlank && sessions.some(s => s.imported)) {
-      sessions = sessions.filter(s => s.imported || s.claudeSessionId || s.messagesHtml !== EMPTY_HTML || s.title !== '新對話');
+      sessions = sessions.filter(s => s.imported || s.claudeSessionId || s.messages.length > 0 || s.title !== '新對話');
       changed = true;
     }
     if (!changed) return false;
@@ -243,9 +244,7 @@ async function loadPersistedImportedSessions() {
       currentLocalId = next.id;
       sessionId = resumableSessionId(next);
       workdirEl.value = next.workdir || '/home/youruser';
-      messagesEl.innerHTML = next.messagesHtml || EMPTY_HTML;
-      messagesEl.querySelectorAll('.thinking-row,.thinking-dots,.streaming-cursor').forEach(el => el.remove());
-      reattachToolListeners();
+      renderMessages(next.messages, next.messagesHtml);
     }
     saveSessions(true);
     renderSessionList();
@@ -255,6 +254,22 @@ async function loadPersistedImportedSessions() {
     return false;
   }
 }
+function _historyToMessages(apiMsgs) {
+  const result = [];
+  for (const msg of apiMsgs) {
+    if (msg.role === 'user') {
+      result.push({ role: 'user', text: msg.text || '' });
+    } else if (msg.role === 'assistant') {
+      result.push({ role: 'assistant', blocks: (msg.blocks || []).map(b => {
+        if (b.type === 'text') return { type: 'text', text: b.text || '' };
+        if (b.type === 'tool_use') return { type: 'tool_use', name: b.name, input: b.input };
+        return b;
+      })});
+    }
+  }
+  return result;
+}
+
 function resumableSessionId(sess) {
   if (!sess || !sess.claudeSessionId) return '';
   return sessionSource(sess) === sessionProvider(sess) ? sess.claudeSessionId : '';
@@ -291,11 +306,6 @@ function updateContextUI() {
 function saveSessionMessages(localId, touchTime) {
   const sess = sessions.find(s => s.id === localId);
   if (!sess) return;
-  if (localId === currentLocalId) {
-    const clone = messagesEl.cloneNode(true);
-    clone.querySelectorAll('.thinking-dots').forEach(el => el.remove());
-    sess.messagesHtml = clone.innerHTML;
-  }
   if (touchTime) sess.updatedAt = Date.now();
   saveSessions(!!touchTime);
 }
@@ -438,43 +448,14 @@ async function importSession(s) {
   try {
     const res = await fetch(historyUrlForSession(sess));
     const data = await res.json();
-    messagesEl.innerHTML = '';
-    for (const msg of data.messages || []) {
-      if (msg.role === 'user') {
-        const d = document.createElement('div');
-        d.className = 'msg user';
-        d.innerHTML = `<div class="msg-bubble">${escHtml(msg.text)}</div>`;
-        messagesEl.appendChild(d);
-      } else if (msg.role === 'assistant') {
-        const bubble = createAssistantBubble(false);
-        let rawText = '';
-        for (const block of msg.blocks || []) {
-          if (block.type === 'text') {
-            rawText = block.text;
-            const textEl = document.createElement('div');
-            textEl.className = 'text-content';
-            if (typeof marked !== 'undefined') {
-              textEl.innerHTML = marked.parse(block.text);
-              textEl.classList.add('md');
-            } else {
-              textEl.textContent = block.text;
-            }
-            bubble.appendChild(textEl);
-          } else if (block.type === 'tool_use') {
-            bubble.appendChild(makeToolBlock(block.name, block.input));
-          }
-        }
-        if (rawText) addCopyButton(bubble, () => rawText);
-      }
-    }
-    if (messagesEl.children.length === 0) messagesEl.innerHTML = EMPTY_HTML;
-    sess.messagesHtml = messagesEl.innerHTML;
+    sess.messages = _historyToMessages(data.messages || []);
+    renderMessages(sess.messages);
     saveSessions(true);
     persistImportedSessions();
     updateContextUI();
     scrollBottom();
   } catch(e) {
-    messagesEl.innerHTML = EMPTY_HTML;
+    renderMessages([]);
     updateContextUI();
   }
   refreshSidebarIfOpen();
@@ -568,43 +549,14 @@ async function importRemoteSession(node, s) {
   try {
     const res = await fetch(historyUrlForSession(sess, node.id));
     const data = await res.json();
-    messagesEl.innerHTML = '';
-    for (const msg of data.messages || []) {
-      if (msg.role === 'user') {
-        const d = document.createElement('div');
-        d.className = 'msg user';
-        d.innerHTML = `<div class="msg-bubble">${escHtml(msg.text)}</div>`;
-        messagesEl.appendChild(d);
-      } else if (msg.role === 'assistant') {
-        const bubble = createAssistantBubble(false);
-        let rawText = '';
-        for (const block of msg.blocks || []) {
-          if (block.type === 'text') {
-            rawText = block.text;
-            const textEl = document.createElement('div');
-            textEl.className = 'text-content';
-            if (typeof marked !== 'undefined') {
-              textEl.innerHTML = marked.parse(block.text);
-              textEl.classList.add('md');
-            } else {
-              textEl.textContent = block.text;
-            }
-            bubble.appendChild(textEl);
-          } else if (block.type === 'tool_use') {
-            bubble.appendChild(makeToolBlock(block.name, block.input));
-          }
-        }
-        if (rawText) addCopyButton(bubble, () => rawText);
-      }
-    }
-    if (messagesEl.children.length === 0) messagesEl.innerHTML = EMPTY_HTML;
-    sess.messagesHtml = messagesEl.innerHTML;
+    sess.messages = _historyToMessages(data.messages || []);
+    renderMessages(sess.messages);
     saveSessions(true);
     persistImportedSessions();
     updateContextUI();
     scrollBottom();
   } catch(e) {
-    messagesEl.innerHTML = EMPTY_HTML;
+    renderMessages([]);
     updateContextUI();
   }
   refreshSidebarIfOpen();
@@ -676,7 +628,7 @@ function createSessionObj(overrides = {}) {
     nodeName: "Local",
     createdAt: new Date().toISOString(),
     updatedAt: Date.now(),
-    messagesHtml: EMPTY_HTML,
+    messages: [],
     activeTaskId: null,
     imported: false,
     ...overrides,
@@ -728,7 +680,7 @@ async function newSession() {
   currentLocalId = sess.id;
   sessionId = resumableSessionId(sess);
   workdirEl.value = sess.workdir;
-  messagesEl.innerHTML = EMPTY_HTML;
+  renderMessages([]);
   renderSessionList();
   updateUIForSession(currentLocalId);
   updateContextUI();
@@ -745,9 +697,7 @@ function switchSession(id) {
   currentLocalId = id;
   sessionId = resumableSessionId(sess);
   workdirEl.value = sess.workdir || '/home/youruser';
-  messagesEl.innerHTML = sess.messagesHtml;
-  messagesEl.querySelectorAll('.thinking-row,.thinking-dots,.streaming-cursor').forEach(el => el.remove());
-  reattachToolListeners();
+  renderMessages(sess.messages, sess.messagesHtml);
   renderSessionList();
   closeSidebar();
   updateUIForSession(currentLocalId);
@@ -771,15 +721,11 @@ function deleteSession(id) {
     saveSessions(true);
     currentLocalId = sess.id;
     sessionId = resumableSessionId(sess);
-    messagesEl.innerHTML = EMPTY_HTML;
+    renderMessages([]);
   }
   renderSessionList();
   updateContextUI();
 }
-function reattachToolListeners() {
-  messagesEl.querySelectorAll('.tool-block').forEach(t => attachToolClickHandler(t));
-}
-
 // ── Helpers ──
 const scrollBottom = () => messagesEl.scrollTop = messagesEl.scrollHeight;
 function escHtml(s) {
@@ -807,31 +753,6 @@ function toolSummary(input) {
   return v ? String(v).split('\n')[0].slice(0, 60) : '';
 }
 
-function attachToolClickHandler(t) {
-  const header = t.querySelector('.tool-header');
-  if (!header) return;
-  const fresh = header.cloneNode(true);
-  header.replaceWith(fresh);
-  const pre = t.querySelector('.tool-body-pre');
-  const hint = t.querySelector('.tool-more-hint');
-  const fullText = t.dataset.full || '';
-  const lines = fullText.split('\n');
-  const extraCount = Math.max(0, lines.length - TOOL_PREVIEW_LINES);
-  fresh.addEventListener('click', () => {
-    const state = t.dataset.state;
-    if (state === 'collapsed') {
-      t.dataset.state = 'preview';
-      if (pre) pre.textContent = lines.slice(0, TOOL_PREVIEW_LINES).join('\n');
-      if (hint) hint.hidden = false;
-    } else if (state === 'preview') {
-      t.dataset.state = 'expanded';
-      if (pre) pre.textContent = fullText;
-      if (hint) hint.hidden = true;
-    } else {
-      t.dataset.state = 'collapsed';
-    }
-  });
-}
 
 function makeToolBlock(name, input) {
   const fullText = JSON.stringify(input || {}, null, 2);
@@ -867,8 +788,91 @@ function makeToolBlock(name, input) {
 
   t.appendChild(header);
   t.appendChild(body);
-  attachToolClickHandler(t);
   return t;
+}
+
+// ── Event delegation for tool block clicks ──
+messagesEl.addEventListener('click', e => {
+  const header = e.target.closest('.tool-header');
+  if (!header) return;
+  const t = header.closest('.tool-block');
+  if (!t) return;
+  if (t.dataset.state) {
+    const state = t.dataset.state;
+    const pre = t.querySelector('.tool-body-pre');
+    const hint = t.querySelector('.tool-more-hint');
+    const fullText = t.dataset.full || '';
+    const lines = fullText.split('\n');
+    if (state === 'collapsed') {
+      t.dataset.state = 'preview';
+      if (pre) pre.textContent = lines.slice(0, TOOL_PREVIEW_LINES).join('\n');
+      if (hint) hint.hidden = false;
+    } else if (state === 'preview') {
+      t.dataset.state = 'expanded';
+      if (pre) pre.textContent = fullText;
+      if (hint) hint.hidden = true;
+    } else {
+      t.dataset.state = 'collapsed';
+    }
+  } else {
+    t.classList.toggle('open');
+  }
+});
+
+function renderMessages(msgs, fallbackHtml) {
+  if (!Array.isArray(msgs) || msgs.length === 0) {
+    if (fallbackHtml && fallbackHtml !== EMPTY_HTML) {
+      messagesEl.innerHTML = fallbackHtml;
+    } else {
+      messagesEl.innerHTML = EMPTY_HTML;
+    }
+    return;
+  }
+  messagesEl.innerHTML = '';
+  for (const msg of msgs) {
+    if (msg.role === 'user') {
+      const d = document.createElement('div');
+      d.className = 'msg user';
+      d.innerHTML = `<div class="msg-bubble">${escHtml(msg.text)}</div>`;
+      messagesEl.appendChild(d);
+    } else if (msg.role === 'assistant') {
+      const d = document.createElement('div');
+      d.className = 'msg assistant';
+      const b = document.createElement('div');
+      b.className = 'msg-bubble';
+      let rawText = '';
+      for (const block of msg.blocks || []) {
+        if (block.type === 'text') {
+          rawText = block.text || '';
+          const te = document.createElement('div');
+          te.className = 'text-content';
+          if (typeof marked !== 'undefined') { te.innerHTML = marked.parse(rawText); te.classList.add('md'); }
+          else { te.textContent = rawText; }
+          b.appendChild(te);
+        } else if (block.type === 'tool_use') {
+          b.appendChild(makeToolBlock(block.name, block.input));
+        } else if (block.type === 'error') {
+          const eb = document.createElement('div');
+          eb.className = 'error-block';
+          eb.textContent = `錯誤：${block.message}`;
+          b.appendChild(eb);
+        } else if (block.type === 'aborted') {
+          const ab = document.createElement('div');
+          ab.className = 'error-block';
+          ab.textContent = '已中斷';
+          b.appendChild(ab);
+        } else if (block.type === 'result') {
+          const rb = document.createElement('div');
+          rb.className = 'result-block';
+          rb.textContent = `✓ 完成  $${(block.cost || 0).toFixed(4)}`;
+          b.appendChild(rb);
+        }
+      }
+      if (rawText) addCopyButton(b, () => rawText);
+      d.appendChild(b);
+      messagesEl.appendChild(d);
+    }
+  }
 }
 
 function collapseAllToolBlocks() {
@@ -996,6 +1000,59 @@ async function streamTask(taskId, bubble, localId) {
   let taskDone = false;
   let cursorEl = null;
   const myStreamId = ++ss.streamId;
+  const currentAssistantMsg = { role: 'assistant', blocks: [] };
+  let currentTextBlock = null;
+
+  // ── Typewriter state ──
+  let twDisplayed = 0;   // chars currently shown
+  let twTimer = null;
+  const TW_TAIL = 22;    // animate last N chars of each chunk
+  const TW_MS   = 18;    // ms per char
+
+  function twEnsureEl() {
+    if (!textEl) {
+      textEl = document.createElement("div");
+      textEl.className = "text-content";
+      bubble.appendChild(textEl);
+    }
+  }
+
+  function twFlush() {
+    if (twTimer) { clearTimeout(twTimer); twTimer = null; }
+    twDisplayed = rawText.length;
+    twEnsureEl();
+    if (typeof marked !== "undefined") {
+      textEl.innerHTML = marked.parse(rawText);
+      textEl.classList.add("md");
+    } else {
+      textEl.textContent = rawText;
+    }
+  }
+
+  function twUpdate(newText) {
+    rawText = newText;
+    twEnsureEl();
+    // Jump instantly to TW_TAIL chars before end, then animate the tail
+    const jumpTo = Math.max(twDisplayed, rawText.length - TW_TAIL);
+    if (jumpTo > twDisplayed) {
+      twDisplayed = jumpTo;
+      textEl.textContent = rawText.slice(0, twDisplayed);
+      textEl.classList.remove("md");
+    }
+    if (!twTimer && twDisplayed < rawText.length) {
+      twStep();
+    }
+  }
+
+  function twStep() {
+    if (myStreamId !== ss.streamId) return;
+    if (twDisplayed >= rawText.length) { twTimer = null; return; }
+    twDisplayed++;
+    textEl.textContent = rawText.slice(0, twDisplayed);
+    textEl.classList.remove("md");
+    if (localId === currentLocalId) scrollBottom();
+    twTimer = setTimeout(twStep, TW_MS);
+  }
 
   ss.abortCtrl = new AbortController();
   ss.procId = taskId;
@@ -1025,7 +1082,11 @@ async function streamTask(taskId, bubble, localId) {
             else { te.textContent = data.text; }
             bubble.appendChild(te);
             addCopyButton(bubble, () => data.text);
-            saveCurrentMessages();
+            if (sess) {
+              sess.messages = sess.messages || [];
+              sess.messages.push({ role: 'assistant', blocks: [{ type: 'text', text: data.text }] });
+              saveSessionMessages(localId);
+            }
             await cache.delete('/task-result/' + taskId);
             restored = true;
           }
@@ -1054,7 +1115,11 @@ async function streamTask(taskId, bubble, localId) {
                   restored = true;
                 }
               }
-              if (restored) saveSessionMessages(localId);
+              if (restored) {
+                sess.messages = sess.messages || [];
+                sess.messages.push({ role: 'assistant', blocks: _historyToMessages([lastAsst])[0]?.blocks || [] });
+                saveSessionMessages(localId);
+              }
             }
           }
         } catch(he) {}
@@ -1096,6 +1161,9 @@ async function streamTask(taskId, bubble, localId) {
 
   function finalize() {
     if (myStreamId !== ss.streamId) return; // stale stream, ignore
+    twFlush(); // render final markdown
+    // Sync final rawText into the tracked text block
+    if (currentTextBlock && rawText) currentTextBlock.text = rawText;
     if (cursorEl) { cursorEl.remove(); cursorEl = null; }
     ss.abortCtrl = null; ss.procId = null;
     if (localId === currentLocalId) scrollBottom();
@@ -1103,8 +1171,12 @@ async function streamTask(taskId, bubble, localId) {
     const shouldClear = taskDone || ss.userStopped;
     ss.userStopped = false;
     setRunning(localId, false);
+    const s = sessions.find(x => x.id === localId);
+    if (currentAssistantMsg.blocks.length > 0 && s) {
+      s.messages = s.messages || [];
+      s.messages.push(currentAssistantMsg);
+    }
     if (shouldClear) {
-      const s = sessions.find(x => x.id === localId);
       if (s) { s.activeTaskId = null; saveSessions(true); }
     }
     // If task done but bubble still shows thinking dots (events already expired on agent),
@@ -1127,6 +1199,10 @@ async function streamTask(taskId, bubble, localId) {
               else { te.textContent = data.text; }
               bubble.appendChild(te);
               addCopyButton(bubble, () => data.text);
+              if (s) {
+                s.messages = s.messages || [];
+                s.messages.push({ role: 'assistant', blocks: [{ type: 'text', text: data.text }] });
+              }
               await cache.delete('/task-result/' + taskId);
               restored = true;
             }
@@ -1152,6 +1228,10 @@ async function streamTask(taskId, bubble, localId) {
                 restored = true;
               }
             }
+            if (restored && s) {
+              s.messages = s.messages || [];
+              s.messages.push({ role: 'assistant', blocks: _historyToMessages([lastAsst])[0]?.blocks || [] });
+            }
           } catch(_) {}
         }
         if (restored) {
@@ -1169,6 +1249,7 @@ async function streamTask(taskId, bubble, localId) {
     if (ev.type === "aborted") {
       clearThinkingDots(bubble);
       bubble.innerHTML = '<div class="error-block">已中斷</div>';
+      currentAssistantMsg.blocks.push({ type: 'aborted' });
       const s = sessions.find(x => x.id === localId);
       if (s) { s.activeTaskId = null; saveSessions(true); }
       setRunning(localId, false);
@@ -1178,6 +1259,7 @@ async function streamTask(taskId, bubble, localId) {
     if (ev.type === "error") {
       clearThinkingDots(bubble);
       bubble.innerHTML += `<div class="error-block">錯誤：${escHtml(ev.message)}</div>`;
+      currentAssistantMsg.blocks.push({ type: 'error', message: ev.message });
       return;
     }
 
@@ -1196,19 +1278,14 @@ async function streamTask(taskId, bubble, localId) {
       clearThinkingDots(bubble);
       for (const block of ev.message.content || []) {
         if (block.type === "text" && block.text) {
-          if (!textEl) {
-            textEl = document.createElement("div");
-            textEl.className = "text-content";
-            bubble.appendChild(textEl);
-          }
-          rawText = block.text;
-          if (typeof marked !== "undefined") {
-            textEl.innerHTML = marked.parse(block.text);
-            textEl.classList.add("md");
+          twUpdate(block.text);
+          if (!currentTextBlock) {
+            currentTextBlock = { type: 'text', text: block.text };
+            currentAssistantMsg.blocks.push(currentTextBlock);
           } else {
-            textEl.textContent = block.text;
+            currentTextBlock.text = block.text;
           }
-          // Ensure cursor stays at end after textEl update
+          // Keep streaming cursor after textEl
           if (cursorEl && cursorEl.parentNode === bubble) {
             bubble.appendChild(cursorEl);
           }
@@ -1218,10 +1295,12 @@ async function streamTask(taskId, bubble, localId) {
             cursorEl.textContent = "▍";
             bubble.appendChild(cursorEl);
           }
-          if (localId === currentLocalId) scrollBottom();
         }
         if (block.type === "tool_use") {
           clearThinkingDots(bubble);
+          twFlush(); // render markdown before appending tool block
+          currentTextBlock = null;
+          currentAssistantMsg.blocks.push({ type: 'tool_use', name: block.name, input: block.input });
           bubble.appendChild(makeToolBlock(block.name, block.input));
           if (localId === currentLocalId) scrollBottom();
         }
@@ -1239,11 +1318,15 @@ async function streamTask(taskId, bubble, localId) {
         }
         if (localId === currentLocalId) sessionId = ev.session_id;
       }
+      const cost = ev.total_cost_usd || ev.cost_usd || 0;
+      const existingResult = currentAssistantMsg.blocks.find(b => b.type === 'result');
+      if (existingResult) { existingResult.cost = cost; }
+      else { currentAssistantMsg.blocks.push({ type: 'result', cost }); }
       const existing = bubble.querySelector('.result-block');
       if (existing) existing.remove();
       const r = document.createElement("div");
       r.className = "result-block";
-      r.textContent = `✓ 完成  $${(ev.total_cost_usd||ev.cost_usd||0).toFixed(4)}`;
+      r.textContent = `✓ 完成  $${cost.toFixed(4)}`;
       bubble.appendChild(r);
     }
   }
@@ -1264,6 +1347,11 @@ async function send() {
 
   collapseAllToolBlocks();
   addUserMsg(msg);
+  const curSessForMsg = getCurrentSession();
+  if (curSessForMsg) {
+    curSessForMsg.messages = curSessForMsg.messages || [];
+    curSessForMsg.messages.push({ role: 'user', text: msg });
+  }
   updateContextUI();
   setRunning(myLocalId, true);
 
@@ -1322,16 +1410,14 @@ if (sessions.length === 0) {
   const sess = createSessionObj();
   sessions.push(sess); saveSessions(true);
   currentLocalId = sess.id;
-  messagesEl.innerHTML = EMPTY_HTML;
+  renderMessages([]);
 } else {
   const getTs2 = s => s.updatedAt || (s.createdAt ? new Date(s.createdAt).getTime() : 0);
   const mostRecent = [...sessions].sort((a, b) => getTs2(b) - getTs2(a))[0];
   currentLocalId = mostRecent.id;
   sessionId = resumableSessionId(mostRecent);
   workdirEl.value = mostRecent.workdir || '/home/youruser';
-  messagesEl.innerHTML = mostRecent.messagesHtml;
-  messagesEl.querySelectorAll('.thinking-row,.thinking-dots,.streaming-cursor').forEach(el => el.remove());
-  reattachToolListeners();
+  renderMessages(mostRecent.messages, mostRecent.messagesHtml);
   setTimeout(() => scrollBottom(), 50);
 }
 renderSessionList();
@@ -1362,64 +1448,12 @@ updateContextUI();
       const data = await res.json();
       const msgs = data.messages || [];
       if (!msgs.length) return;
-      // Rebuild messagesHtml from latest history
-      const tmp = document.createElement('div');
-      for (const msg of msgs) {
-        if (msg.role === 'user') {
-          const d = document.createElement('div');
-          d.className = 'msg user';
-          d.innerHTML = `<div class="msg-bubble">${escHtml(msg.text)}</div>`;
-          tmp.appendChild(d);
-        } else if (msg.role === 'assistant') {
-          const d = document.createElement('div');
-          d.className = 'msg assistant';
-          const b = document.createElement('div');
-          b.className = 'msg-bubble';
-          let rawText = '';
-          for (const block of msg.blocks || []) {
-            if (block.type === 'text' && block.text) {
-              rawText = block.text;
-              const te = document.createElement('div');
-              te.className = 'text-content';
-              if (typeof marked !== 'undefined') { te.innerHTML = marked.parse(block.text); te.classList.add('md'); }
-              else { te.textContent = block.text; }
-              b.appendChild(te);
-            } else if (block.type === 'tool_use') {
-              const t = document.createElement('div');
-              t.className = 'tool-block';
-              t.innerHTML = `<div class="tool-header"><span>🔧 ${escHtml(block.name)}</span><span class="chevron">▼</span></div><div class="tool-body">${escHtml(JSON.stringify(block.input||{},null,2))}</div>`;
-              t.querySelector('.tool-header').addEventListener('click', () => t.classList.toggle('open'));
-              b.appendChild(t);
-            }
-          }
-          if (rawText) {
-            const actions = document.createElement('div');
-            actions.className = 'msg-actions';
-            const btn = document.createElement('button');
-            btn.className = 'copy-btn';
-            btn.textContent = '複製';
-            btn.addEventListener('click', ((text) => () => {
-              navigator.clipboard.writeText(text).catch(() => {});
-              btn.textContent = '已複製';
-              setTimeout(() => { btn.textContent = '複製'; }, 2000);
-            })(rawText));
-            actions.appendChild(btn);
-            d.appendChild(actions);
-          }
-          d.appendChild(b);
-          tmp.appendChild(d);
-        }
-      }
-      sess.messagesHtml = tmp.innerHTML;
-      // Update title from last user message
+      sess.messages = _historyToMessages(msgs);
       const lastUser = [...msgs].reverse().find(m => m.role === 'user');
       if (lastUser) sess.title = lastUser.text.slice(0, 40) + (lastUser.text.length > 40 ? '…' : '');
       changed = true;
-      // If this is the current session, refresh the view
       if (sess.id === currentLocalId) {
-        messagesEl.innerHTML = sess.messagesHtml;
-        messagesEl.querySelectorAll('.thinking-row,.thinking-dots,.streaming-cursor').forEach(el => el.remove());
-        reattachToolListeners();
+        renderMessages(sess.messages);
         setTimeout(() => scrollBottom(), 50);
       }
     } catch {}
@@ -1448,8 +1482,10 @@ async function restoreEmptyBubbles() {
     const lastAsst = [...msgs].reverse().find(m => m.role === 'assistant');
     if (!lastAsst || !lastAsst.blocks) return;
     bubble.innerHTML = '';
+    let restoredText = '';
     for (const block of lastAsst.blocks) {
       if (block.type === 'text' && block.text) {
+        restoredText = block.text;
         const te = document.createElement('div');
         te.className = 'text-content';
         if (typeof marked !== 'undefined') { te.innerHTML = marked.parse(block.text); te.classList.add('md'); }
@@ -1458,7 +1494,11 @@ async function restoreEmptyBubbles() {
         addCopyButton(bubble, () => block.text);
       }
     }
-    saveCurrentMessages();
+    if (restoredText && sess) {
+      sess.messages = sess.messages || [];
+      sess.messages.push({ role: 'assistant', blocks: _historyToMessages([lastAsst])[0]?.blocks || [] });
+      saveCurrentMessages();
+    }
   } catch(e) {}
 }
 setTimeout(restoreEmptyBubbles, 500);
@@ -1515,7 +1555,12 @@ function reconnectIfNeeded() {
             addCopyButton(bubble, () => data.text);
             await cache.delete('/task-result/' + taskId);
             const s = sessions.find(x => x.id === myLocalId);
-            if (s) { s.activeTaskId = null; saveSessions(true); }
+            if (s) {
+              s.activeTaskId = null;
+              s.messages = s.messages || [];
+              s.messages.push({ role: 'assistant', blocks: [{ type: 'text', text: data.text }] });
+              saveSessions(true);
+            }
             saveSessionMessages(myLocalId, false);
             scrollBottom();
             return; // restored from cache, no need to reconnect stream
@@ -1554,6 +1599,10 @@ function reconnectIfNeeded() {
             bubble.appendChild(te);
             addCopyButton(bubble, () => block.text);
           }
+        }
+        if (s) {
+          s.messages = s.messages || [];
+          s.messages.push({ role: 'assistant', blocks: _historyToMessages([lastAsst])[0]?.blocks || [] });
         }
         saveSessionMessages(myLocalId, false);
         scrollBottom();
