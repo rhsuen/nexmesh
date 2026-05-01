@@ -12,6 +12,53 @@ const EMPTY_HTML = `
   </div>
 `;
 
+// ── Syntax highlighting + marked setup ──
+if (typeof hljs !== 'undefined' && typeof marked !== 'undefined') {
+  hljs.registerLanguage && hljs.configure({ ignoreUnescapedHTML: true });
+  marked.use({
+    renderer: {
+      code({ text, lang }) {
+        const language = lang && hljs.getLanguage(lang) ? lang : null;
+        const highlighted = language
+          ? hljs.highlight(text, { language, ignoreIllegals: true }).value
+          : (typeof hljs.highlightAuto === 'function' ? hljs.highlightAuto(text).value : escHtmlRaw(text));
+        const cls = language ? ` class="hljs language-${language}"` : ' class="hljs"';
+        return `<pre><code${cls}>${highlighted}</code></pre>`;
+      }
+    }
+  });
+}
+function escHtmlRaw(s) {
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+function addCodeCopyButtons(container) {
+  container.querySelectorAll('pre').forEach(pre => {
+    if (pre.querySelector('.code-copy-btn')) return;
+    const btn = document.createElement('button');
+    btn.className = 'code-copy-btn';
+    btn.textContent = '複製';
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const code = pre.querySelector('code');
+      const text = code ? code.textContent : pre.textContent;
+      const finish = () => {
+        btn.textContent = '已複製'; btn.classList.add('copied');
+        setTimeout(() => { btn.textContent = '複製'; btn.classList.remove('copied'); }, 2000);
+      };
+      navigator.clipboard.writeText(text).then(finish).catch(() => {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text; ta.style.cssText = 'position:fixed;opacity:0';
+          document.body.appendChild(ta); ta.select(); document.execCommand('copy');
+          document.body.removeChild(ta);
+        } catch(_) {}
+        finish();
+      });
+    });
+    pre.appendChild(btn);
+  });
+}
+
 const messagesEl    = document.getElementById("messages");
 const promptEl      = document.getElementById("prompt");
 const sendBtn       = document.getElementById("send-btn");
@@ -104,7 +151,6 @@ let _saveTimer = null;
 function saveSessions(immediate = false) {
   const doSave = () => {
     // Keep current session + imported sessions + most recent up to limit
-    const current = sessions.find(s => s.id === currentLocalId);
     const getTs = s => s.updatedAt || (s.createdAt ? new Date(s.createdAt).getTime() : 0);
     const toStore = [...sessions]
       .sort((a, b) => {
@@ -114,16 +160,11 @@ function saveSessions(immediate = false) {
         if (!a.imported && b.imported) return 1;
         return getTs(b) - getTs(a);
       })
-      .slice(0, MAX_STORED_SESSIONS);
+      .slice(0, MAX_STORED_SESSIONS)
+      .map(s => ({ ...s, messages: [] })); // server is source of truth; don't persist messages
     try {
       localStorage.setItem('claude_sessions', JSON.stringify(toStore));
-    } catch {
-      // If quota exceeded, strip messages from older sessions and retry
-      try {
-        const slim = toStore.map((s, i) => i < 10 ? s : { ...s, messages: [] });
-        localStorage.setItem('claude_sessions', JSON.stringify(slim));
-      } catch {}
-    }
+    } catch {}
   };
   clearTimeout(_saveTimer);
   if (immediate) { doSave(); } else { _saveTimer = setTimeout(doSave, 800); }
@@ -685,7 +726,7 @@ async function newSession() {
   updateContextUI();
   promptEl.focus();
 }
-function switchSession(id) {
+async function switchSession(id) {
   if (id === currentLocalId) { closeSidebar(); return; }
   // Disconnect current session's stream (task keeps running on server)
   const prevSS = getSS(currentLocalId);
@@ -696,14 +737,36 @@ function switchSession(id) {
   currentLocalId = id;
   sessionId = resumableSessionId(sess);
   workdirEl.value = sess.workdir || '/home/youruser';
-  renderMessages(sess.messages);
   renderSessionList();
   closeSidebar();
   updateUIForSession(currentLocalId);
   updateContextUI();
-  setTimeout(() => scrollBottom(), 50);
+
   // Reconnect if this session has a running task
-  reconnectIfNeeded();
+  if (sess.activeTaskId) {
+    reconnectIfNeeded();
+    setTimeout(() => scrollBottom(), 50);
+    return;
+  }
+
+  // Fetch history from server (server is source of truth)
+  if (sess.claudeSessionId) {
+    messagesEl.innerHTML = '<div style="text-align:center;color:var(--faint);font-size:12px;padding:30px 0">載入中…</div>';
+    try {
+      const res = await fetch(historyUrlForSession(sess));
+      if (res.ok) {
+        const data = await res.json();
+        sess.messages = _historyToMessages(data.messages || []);
+      }
+    } catch {}
+    if (currentLocalId === id) {
+      renderMessages(sess.messages);
+      setTimeout(() => scrollBottom(), 50);
+    }
+  } else {
+    renderMessages(sess.messages);
+    setTimeout(() => scrollBottom(), 50);
+  }
 }
 function deleteSession(id) {
   const idx = sessions.findIndex(s => s.id === id);
@@ -868,6 +931,7 @@ function renderMessages(msgs) {
       if (rawText) addCopyButton(b, () => rawText);
     }
   }
+  addCodeCopyButtons(messagesEl);
 }
 
 function collapseAllToolBlocks() {
@@ -1019,6 +1083,7 @@ async function streamTask(taskId, bubble, localId) {
     if (typeof marked !== "undefined") {
       textEl.innerHTML = marked.parse(rawText);
       textEl.classList.add("md");
+      addCodeCopyButtons(textEl);
     } else {
       textEl.textContent = rawText;
     }
@@ -1412,8 +1477,13 @@ if (sessions.length === 0) {
   currentLocalId = mostRecent.id;
   sessionId = resumableSessionId(mostRecent);
   workdirEl.value = mostRecent.workdir || '/home/youruser';
-  renderMessages(mostRecent.messages);
-  setTimeout(() => scrollBottom(), 50);
+  // Show loading state if we have server history to fetch; bootstrapSessions will render it.
+  if (mostRecent.claudeSessionId && !mostRecent.activeTaskId) {
+    messagesEl.innerHTML = '<div style="text-align:center;color:var(--faint);font-size:12px;padding:30px 0">載入中…</div>';
+  } else {
+    renderMessages(mostRecent.messages);
+    setTimeout(() => scrollBottom(), 50);
+  }
 }
 renderSessionList();
 updateContextUI();

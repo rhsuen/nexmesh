@@ -330,8 +330,18 @@
   .md h2 { font-size: 1.1em; }
   .md h3, .md h4 { font-size: 1em; }
   .md code { background: var(--bg); border: 1px solid var(--border2); padding: 1px 5px; border-radius: 4px; font-family: var(--font-mono); font-size: 12px; }
-  .md pre { background: var(--bg); border: 1px solid var(--border2); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 6px 0; }
+  .md pre { background: var(--bg); border: 1px solid var(--border2); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 6px 0; position: relative; }
   .md pre code { background: none; border: none; padding: 0; font-size: 12px; }
+  .hljs { background: transparent !important; }
+  .code-copy-btn {
+    position: absolute; top: 6px; right: 6px;
+    background: var(--surface2); border: 1px solid var(--border2); color: var(--muted);
+    font-size: 10px; padding: 2px 8px; border-radius: 5px; cursor: pointer;
+    opacity: 0; transition: opacity .15s, color .15s, border-color .15s;
+    font-family: var(--font-ui);
+  }
+  .md pre:hover .code-copy-btn { opacity: 1; }
+  .code-copy-btn.copied { color: #3fb950; border-color: #3fb950; opacity: 1; }
   .md ul, .md ol { padding-left: 18px; margin: 4px 0; }
   .md li { margin: 2px 0; }
   .md blockquote { border-left: 3px solid var(--border2); padding-left: 10px; color: var(--muted); margin: 4px 0; }
