@@ -449,13 +449,13 @@ async function importSession(s) {
     const res = await fetch(historyUrlForSession(sess));
     const data = await res.json();
     sess.messages = _historyToMessages(data.messages || []);
-    renderMessages(sess.messages);
+    renderMessages(sess.messages, sess.messagesHtml);
     saveSessions(true);
     persistImportedSessions();
     updateContextUI();
     scrollBottom();
   } catch(e) {
-    renderMessages([]);
+    renderMessages(sess.messages, sess.messagesHtml);
     updateContextUI();
   }
   refreshSidebarIfOpen();
@@ -550,13 +550,13 @@ async function importRemoteSession(node, s) {
     const res = await fetch(historyUrlForSession(sess, node.id));
     const data = await res.json();
     sess.messages = _historyToMessages(data.messages || []);
-    renderMessages(sess.messages);
+    renderMessages(sess.messages, sess.messagesHtml);
     saveSessions(true);
     persistImportedSessions();
     updateContextUI();
     scrollBottom();
   } catch(e) {
-    renderMessages([]);
+    renderMessages(sess.messages, sess.messagesHtml);
     updateContextUI();
   }
   refreshSidebarIfOpen();
@@ -868,9 +868,9 @@ function renderMessages(msgs, fallbackHtml) {
           b.appendChild(rb);
         }
       }
-      if (rawText) addCopyButton(b, () => rawText);
       d.appendChild(b);
       messagesEl.appendChild(d);
+      if (rawText) addCopyButton(b, () => rawText);
     }
   }
 }
@@ -1453,7 +1453,7 @@ updateContextUI();
       if (lastUser) sess.title = lastUser.text.slice(0, 40) + (lastUser.text.length > 40 ? '…' : '');
       changed = true;
       if (sess.id === currentLocalId) {
-        renderMessages(sess.messages);
+        renderMessages(sess.messages, sess.messagesHtml);
         setTimeout(() => scrollBottom(), 50);
       }
     } catch {}
