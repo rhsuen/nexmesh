@@ -663,6 +663,7 @@ pre:has(> .code-copy-btn) { position: relative; }
 #node-modal-header button { background: none; border: none; color: var(--muted); font-size: 18px; cursor: pointer; padding: 2px 6px; line-height: 1; }
 #node-modal-header button:hover { color: var(--text); }
 #node-list, #provider-list { max-height: 320px; overflow-y: auto; }
+#node-list { max-height: min(62vh, 460px); }
 .node-item { padding: 13px 16px; display: flex; align-items: center; gap: 12px; cursor: pointer; border-bottom: 1px solid var(--border); }
 .node-item:hover:not(.node-offline) { background: var(--accent-sub); }
 .node-item.node-offline { opacity: .45; cursor: not-allowed; }
@@ -671,6 +672,39 @@ pre:has(> .code-copy-btn) { position: relative; }
 .node-item-info { flex: 1; min-width: 0; }
 .node-item-name { font-size: 14px; font-weight: 600; }
 .node-item-url { font-size: 13px; color: var(--faint); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Machines: every machine at a glance */
+.nx-dialog.dash { width: min(1000px, 100%); max-height: min(88vh, 760px); }
+.dash-top { display: flex; align-items: baseline; gap: 12px; }
+.dash-top .nx-dialog-title { flex: 0 0 auto; }
+.dash-summary { flex: 1; font-size: 12.5px; color: var(--muted); }
+.dash-summary.hot { color: var(--red); font-weight: 600; }
+.dash-close { background: none; border: none; color: var(--muted); font-size: 17px; cursor: pointer; padding: 2px 6px; line-height: 1; }
+.dash-close:hover { color: var(--text); }
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; overflow-y: auto; padding: 2px; min-height: 120px; }
+.dash-card { background: var(--bg); border: 1px solid var(--border2); border-radius: 6px; padding: 12px 14px 11px; display: flex; flex-direction: column; gap: 9px; }
+.dash-card.off { opacity: .5; }
+.dash-head { display: flex; align-items: center; gap: 10px; }
+.dash-names { flex: 1; min-width: 0; }
+.dash-name { font-size: 15px; font-weight: 700; }
+.dash-where { font-size: 12px; color: var(--faint); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
+.dash-badge.ok { color: var(--green); }
+.dash-badge.warm { color: var(--orange); }
+.dash-badge.hot { color: var(--red); }
+.dash-badge.off { color: var(--faint); }
+.dash-row { display: grid; grid-template-columns: 38px 1fr 38px; align-items: center; column-gap: 8px; row-gap: 2px; font-size: 12px; font-family: var(--font-mono); }
+.dash-label { color: var(--muted); }
+.dash-pct { text-align: right; }
+.dash-bar { height: 7px; border-radius: 4px; background: var(--border2); overflow: hidden; }
+.dash-fill { display: block; height: 100%; background: var(--green); border-radius: 4px; transition: width .4s; }
+.dash-fill.warm { background: var(--orange); }
+.dash-fill.hot { background: var(--red); }
+.dash-detail { grid-column: 2 / 4; font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-trend { grid-column: 2 / 4; width: 100%; height: 22px; }
+.dash-trend .dash-base { stroke: var(--border2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.dash-trend polyline { fill: none; stroke: var(--muted); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.dash-foot { font-size: 11.5px; color: var(--faint); border-top: 1px solid var(--border); padding-top: 8px; }
+.dash-none { font-size: 12.5px; color: var(--faint); }
 #node-modal-footer { padding: 10px 12px; display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .add-machine-link { margin-right: auto; background: none; border: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 7px 4px; }
 .add-machine-link:hover { text-decoration: underline; }
@@ -1335,6 +1369,15 @@ pre:has(> .code-copy-btn) { position: relative; }
   #files-tools .btn-label, #files-selbar .btn-label { display: none; }
   #files-tools .file-tool, #files-selbar .file-tool { padding: 0 9px; }
   #files-selbar #files-seldone-btn { width: 30px; padding: 0; }
+}
+
+/* Machines on a phone or a narrow window: the whole screen, like Files and Changes, not a sheet that
+   is only as tall as its cards */
+@media (hover: none), (pointer: coarse), (max-width: 700px) {
+  .nx-dialog-back.dash-back { padding: 0; align-items: stretch; background: var(--bg); }
+  .nx-dialog.dash { width: 100%; height: 100dvh; max-height: none; border: none; border-radius: 0; box-shadow: none;
+    background: var(--bg); padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .dash-grid { grid-template-columns: 1fr; flex: 1; align-content: start; }
 }
 
 /* ── NexMesh's own confirm / alert / prompt (dialog.js) ── */

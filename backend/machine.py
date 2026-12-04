@@ -20,7 +20,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from backend import acp, gitops
+from backend import acp, gitops, stats
 from backend.config import DEFAULT_WORKDIR
 from backend.files import (
     MkdirRequest,
@@ -335,6 +335,15 @@ async def file_preview(path: str):
         return Response(content=json.dumps({"error": error}), status_code=501 if "installed" in (error or "") else 422,
                         media_type="application/json")
     return FileResponse(pdf, media_type="application/pdf", headers={"X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/api/machine/stats")
+async def machine_stats():
+    """How busy this machine is: processor, memory, disk and graphics card."""
+    try:
+        return await stats.collect()
+    except (ImportError, OSError, ValueError):       # psutil not installed here yet, or the system hides it
+        return JSONResponse({"error": "This machine does not report its load."}, status_code=501)
 
 
 @router.get("/api/file/capabilities")
