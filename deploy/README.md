@@ -3,8 +3,6 @@
 The hub is one Python process (`main.py`) plus Redis. Remote machines run the agent from
 [`nexus-agent/`](../nexus-agent) instead.
 
-`legacy-agent/` holds older standalone agent packaging, kept for reference.
-
 ## Requirements
 
 - Linux with Python 3.10+, `redis-server`, and Node.js/npm (for the ACP adapters)
