@@ -1,43 +1,42 @@
 <!DOCTYPE html>
-<html lang="zh-TW">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nexus">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/icon.svg">
-<meta name="theme-color" content="#000000">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/static/icons/icon-192.png">
+<meta name="theme-color" content="#f2eee6">
+<script src="/static/js/theme.js?v=20261205a"></script>
 <title>Nexus</title>
-<script src="https://cdn.jsdelivr.net/npm/marked@9/marked.min.js"></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11/styles/github-dark.min.css">
-<script src="https://cdn.jsdelivr.net/npm/highlight.js@11/lib/core.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/highlight.js@11/lib/languages/python.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/highlight.js@11/lib/languages/javascript.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/highlight.js@11/lib/languages/typescript.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/highlight.js@11/lib/languages/bash.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/highlight.js@11/lib/languages/json.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/highlight.js@11/lib/languages/css.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/highlight.js@11/lib/languages/xml.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/highlight.js@11/lib/languages/sql.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/highlight.js@11/lib/languages/go.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/highlight.js@11/lib/languages/rust.min.js"></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5/css/xterm.css">
-<script src="https://cdn.jsdelivr.net/npm/xterm@5/lib/xterm.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8/lib/xterm-addon-fit.js"></script>
-<link rel="stylesheet" href="/static/css/index.css?v=20260501l">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Noto+Sans+TC:wght@400..700&family=Spline+Sans+Mono:wght@400;500&display=swap">
+<script src="/static/vendor/marked.min.js?v=9.1.6"></script>
+<link rel="stylesheet" href="/static/vendor/highlight-github.min.css?v=11.9.0">
+<script src="/static/vendor/highlight.min.js?v=11.9.0"></script>
+<link rel="stylesheet" href="/static/vendor/xterm.css?v=5.3.0">
+<script src="/static/vendor/xterm.js?v=5.3.0"></script>
+<script src="/static/vendor/xterm-addon-fit.js?v=0.8.0"></script>
+<script src="/static/vendor/xterm-addon-unicode11.js?v=0.6.0"></script>
+<script src="/static/vendor/xterm-addon-canvas.js?v=0.5.0"></script>
+<link rel="stylesheet" href="/static/css/index.css?v=20261205a">
 </head>
 <body>
 
 <div id="node-overlay">
   <div id="node-modal">
     <div id="node-modal-header">
-      <h3>選擇執行節點</h3>
+      <h3>Choose a node</h3>
       <button id="node-close-btn">✕</button>
     </div>
     <div id="node-list"></div>
     <div id="node-modal-footer">
-      <button id="node-cancel-btn">取消</button>
+      <button id="node-cancel-btn">Cancel</button>
     </div>
   </div>
 </div>
@@ -45,92 +44,187 @@
 <div id="provider-overlay">
   <div id="node-modal">
     <div id="node-modal-header">
-      <h3>選擇模型引擎</h3>
+      <h3>Choose an engine</h3>
       <button id="provider-close-btn">✕</button>
     </div>
     <div id="provider-list"></div>
     <div id="node-modal-footer">
-      <button id="provider-cancel-btn">取消</button>
+      <button id="provider-cancel-btn">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div id="project-overlay">
+  <div id="node-modal" class="project-modal">
+    <div id="node-modal-header">
+      <h3>Choose a project</h3>
+      <button id="project-close-btn">✕</button>
+    </div>
+    <div class="project-input-wrap">
+      <input id="project-input" type="text" placeholder="Type a path, e.g. ~/projects/app" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off">
+    </div>
+    <div id="project-list"></div>
+    <div id="node-modal-footer">
+      <button id="project-cancel-btn">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div id="copy-overlay">
+  <div id="copy-modal">
+    <div id="copy-head"><h3 id="copy-title">Copy to</h3><button id="copy-close" aria-label="Close">✕</button></div>
+    <select id="copy-node" aria-label="Machine"></select>
+    <div id="copy-bar" class="copy-bar"><button id="copy-up" type="button" aria-label="Parent folder">‹</button><span id="copy-path"></span><button id="copy-newdir" type="button" title="New folder here" aria-label="New folder here"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M12 11v6M9 14h6"/></svg><span>New folder</span></button></div>
+    <div id="copy-list"></div>
+    <div id="copy-foot"><button id="copy-cancel" type="button">Cancel</button><button id="copy-go" type="button">Copy here</button></div>
+  </div>
+</div>
+
+<div id="changes-panel">
+  <div id="changes-resize" title="Drag to resize"></div>
+  <div id="changes-header">
+    <button id="changes-back" type="button" aria-label="Back to the list" hidden>‹</button>
+    <select id="changes-branch" aria-label="Branch" title="Branch"></select>
+    <span id="changes-title"></span>
+    <button id="changes-refresh" class="file-tool" type="button" title="Refresh">↻</button>
+    <button id="changes-close" type="button" aria-label="Close">✕</button>
+  </div>
+  <div id="changes-body">
+    <div id="changes-list"></div>
+    <div id="changes-diff" hidden></div>
+  </div>
+  <div id="changes-commit">
+    <textarea id="changes-msg" rows="2" placeholder="Commit message" spellcheck="false"></textarea>
+    <div id="changes-commit-row">
+      <span id="changes-note"></span>
+      <button id="changes-commit-btn" type="button" disabled>Commit</button>
     </div>
   </div>
 </div>
 
 <div id="files-panel">
+  <div id="files-resize" title="Drag to resize"></div>
   <div id="files-header-bar">
     <button id="files-back-btn">‹</button>
-    <span id="files-path-text">/home/youruser</span>
+    <span id="files-path-text">{{ default_workdir }}</span>
+    <div id="files-tools">
+      <button id="files-select-btn" class="file-tool" type="button" title="Select several items" aria-label="Select several items"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 12.5l3 3 5-6"/></svg><span class="btn-label">Select</span></button>
+      <button id="files-split-btn" class="file-tool" type="button" title="Dual pane: open a second folder below, then copy or move into it with one click" aria-label="Dual pane"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/></svg><span class="btn-label">Dual pane</span></button>
+      <button id="files-hidden-btn" class="file-tool" type="button" aria-pressed="false" title="Show hidden files" aria-label="Show hidden files"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg></button>
+      <button id="files-newdir-btn" class="file-tool" type="button" title="New folder" aria-label="New folder"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M12 11v6M9 14h6"/></svg></button>
+      <input id="files-upload-input" type="file" multiple hidden>
+      <button id="files-upload-btn" class="file-tool primary" type="button" title="Upload files from this device" aria-label="Upload"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg><span class="btn-label">Upload</span></button>
+    </div>
     <button id="files-close">✕</button>
   </div>
   <div id="files-list"></div>
+  <div id="files-split" hidden>
+    <div id="split-head"><span>Destination folder</span><select id="split-node" aria-label="Machine"></select></div>
+    <div id="split-bar" class="copy-bar"><button id="split-up" type="button" aria-label="Parent folder">‹</button><span id="split-path"></span></div>
+    <div id="split-list"></div>
+  </div>
+  <div id="files-selbar" hidden>
+    <span id="files-selcount">0 selected</span>
+    <button id="files-copy-btn" class="file-tool" type="button" disabled><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg><span class="btn-label">Copy…</span></button>
+    <button id="files-move-btn" class="file-tool" type="button" disabled><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span class="btn-label">Move…</span></button>
+    <span class="sel-gap"></span>
+    <button id="files-del-btn" class="file-tool danger" type="button" disabled><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg><span class="btn-label">Delete</span></button>
+    <button id="files-seldone-btn" class="file-tool" type="button" title="Cancel selecting" aria-label="Cancel selecting"><svg class="ico x-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg><span class="btn-label">Cancel</span></button>
+  </div>
+  <div id="files-drop-hint" aria-hidden="true"></div>
+  <div id="xfer-tray" hidden></div>
   <div id="file-viewer">
     <div id="file-viewer-bar">
       <span id="file-viewer-name"></span>
+      <span id="file-meta"></span>
+      <button id="file-zoom-out" class="file-tool" type="button" aria-label="Zoom out" hidden>−</button>
+      <button id="file-zoom-in" class="file-tool" type="button" aria-label="Zoom in" hidden>+</button>
+      <button id="file-copy-btn" class="file-tool" type="button">Copy to…</button>
+      <a id="file-download" class="file-tool" aria-label="Download" title="Download" hidden>Save</a>
+      <button id="file-wrap-btn" type="button">Wrap</button>
     </div>
     <pre id="file-viewer-content"></pre>
+    <div id="file-media"></div>
   </div>
 </div>
 
 <div id="sidebar-overlay"></div>
 <div id="sidebar">
   <div id="sidebar-grabber"></div>
+  <div id="sidebar-top">
+    <button id="sidebar-brand" type="button" aria-label="Nexus"><svg class="brand-expand" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1" stroke="currentColor" stroke-width="1.4"/><path d="M6 2.5v11" stroke="currentColor" stroke-width="1.4"/></svg><span>Nexus</span></button>
+    <button id="side-toggle" type="button" title="Collapse or expand the side bar (Ctrl+B)" aria-label="Collapse or expand the side bar" aria-pressed="true">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="2.5" width="13" height="11" rx="1" stroke="currentColor" stroke-width="1.4"/><path d="M6 2.5v11" stroke="currentColor" stroke-width="1.4"/></svg>
+    </button>
+  </div>
+  <nav id="sidebar-dock" aria-label="Tools">
+    <button id="dock-new" class="dock-btn" type="button" title="New chat">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg><span>New chat</span>
+    </button>
+    <button id="dock-files" class="dock-btn" type="button" aria-pressed="false" title="Files (Ctrl+E)">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span>Files</span>
+    </button>
+    <button id="dock-changes" class="dock-btn" type="button" aria-pressed="false" title="Changes (Ctrl+Shift+G)">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><circle cx="4.5" cy="3.5" r="1.7" stroke="currentColor" stroke-width="1.4"/><circle cx="4.5" cy="12.5" r="1.7" stroke="currentColor" stroke-width="1.4"/><circle cx="11.5" cy="6.5" r="1.7" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 5.2v5.6M11.5 8.2c0 2-2 2.3-5.3 2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>Changes</span><i class="dock-badge" hidden></i>
+    </button>
+    <button id="dock-terminal" class="dock-btn" type="button" aria-pressed="false" title="Terminal (Ctrl+`)">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="2.5" width="13" height="11" rx="1" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 6l2 2-2 2M8 10.5h3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Terminal</span>
+    </button>
+  </nav>
   <div id="sidebar-header">
+    <button id="sidebar-back" hidden aria-label="Back to projects">‹</button>
     <div id="sidebar-header-copy">
-      <h2>對話列表</h2>
-      <p>主流程保持簡潔，歷史與匯入記錄放在這裡集中管理。</p>
+      <h2 id="sidebar-title">Projects</h2>
+      <div id="sidebar-sub"></div>
     </div>
-    <button id="sidebar-new-btn">＋ 新對話</button>
+    <button id="sidebar-new-btn">+ Open project</button>
     <button id="sidebar-close">✕</button>
   </div>
-  <div class="sidebar-section-title">最近對話</div>
-  <div id="session-list"></div>
-  <div class="sidebar-section-title">匯入與節點</div>
-  <div id="import-section">
-    <div id="import-header">
-      <span class="section-icon">🖥</span>
-      <span class="section-label">本機 Claude Sessions</span>
-      <span class="section-meta" id="import-meta">未讀取</span>
-      <span class="chevron">▶</span>
-    </div>
-    <div id="import-list">
-      <div id="import-list-inner"></div>
-    </div>
-  </div>
-  <div id="remote-sessions-section"></div>
+  <div id="sidebar-search-wrap"><input id="sidebar-search" type="search" placeholder="Search projects" autocomplete="off" spellcheck="false"></div>
+  <div id="sidebar-body"></div>
+  <div id="sidebar-foot"></div>
 </div>
 
 <header>
+  <button id="menu-btn" type="button" aria-label="Open menu" aria-controls="sidebar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
   <div id="header-copy">
     <h1>Nexus</h1>
+    <div id="header-where"></div>
   </div>
-  <span id="status">待機中</span>
+  <div id="header-actions"></div>
+  <button id="new-chat-btn" type="button" aria-label="New chat" title="New chat"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button>
+  <button id="theme-btn" type="button" role="switch" aria-checked="false"><span class="theme-icon" aria-hidden="true"></span><span id="theme-label">Dark mode</span><span class="theme-switch" aria-hidden="true"></span></button>
+  <span id="status">Idle</span>
 </header>
 
-<div id="context-bar" style="display:none">
+<div id="context-bar">
   <div id="context-summary"></div>
 </div>
 
-<input id="workdir" type="text" value="/home/youruser" readonly spellcheck="false" autocomplete="off">
+<input id="workdir" type="text" value="{{ default_workdir }}" readonly spellcheck="false" autocomplete="off">
 
 <div id="terminal-panel">
+  <div id="terminal-resize" title="Drag to resize"></div>
   <div id="terminal-header-bar">
-    <button id="terminal-node-btn" title="切換節點">⌨ 終端機 · <span id="terminal-node-label">Local</span> ▾</button>
+    <button id="terminal-node-btn" title="Switch node">Terminal · <span id="terminal-node-label">Local</span> ▾</button>
+    <span id="terminal-note" role="status" hidden></span>
     <button id="terminal-close">✕</button>
   </div>
   <div id="terminal-container"></div>
   <div id="term-keys">
-    <button class="tkey tkey-mod" id="tkey-ctrl">CTRL</button>
-    <button class="tkey tkey-mod" id="tkey-alt">ALT</button>
     <button class="tkey" data-tkey="ESC">ESC</button>
     <button class="tkey" data-tkey="TAB">TAB</button>
-    <button class="tkey" data-tkey="UP">↑</button>
-    <button class="tkey" data-tkey="DOWN">↓</button>
-    <button class="tkey" data-tkey="LEFT">←</button>
-    <button class="tkey" data-tkey="RIGHT">→</button>
+    <button class="tkey tkey-mod" id="tkey-ctrl">CTRL</button>
+    <button class="tkey tkey-mod" id="tkey-alt">ALT</button>
     <button class="tkey" data-tkey="HOME">HOME</button>
     <button class="tkey" data-tkey="END">END</button>
-    <button class="tkey" data-tkey="DEL">DEL</button>
+    <button class="tkey" data-tkey="LEFT">←</button>
+    <button class="tkey" data-tkey="DOWN">↓</button>
+    <button class="tkey" data-tkey="UP">↑</button>
+    <button class="tkey" data-tkey="RIGHT">→</button>
     <button class="tkey" data-tkey="PGUP">PGUP</button>
     <button class="tkey" data-tkey="PGDN">PGDN</button>
+    <button class="tkey" data-tkey="DEL">DEL</button>
     <button class="tkey" data-tkey="|">|</button>
     <button class="tkey" data-tkey="~">~</button>
     <button class="tkey" data-tkey="-">-</button>
@@ -141,25 +235,42 @@
 
 <div id="messages"></div>
 
+
 <div id="input-area">
+  <div id="cmd-menu" hidden></div>
   <div id="quick-actions">
-    <button class="quick-btn" id="new-btn" title="對話列表">◌ 對話</button>
-    <button class="quick-btn" id="files-btn" title="檔案瀏覽器">⌘ 檔案</button>
-    <button class="quick-btn" id="terminal-btn" title="終端機">⌁ 終端機</button>
+    <button class="quick-btn" id="new-btn" title="Chats">Chats</button>
+    <button class="quick-btn" id="files-btn" title="File browser">Files</button>
+    <button class="quick-btn" id="changes-btn" title="Review changes">Changes<i class="dock-badge" hidden></i></button>
+    <button class="quick-btn" id="terminal-btn" title="Terminal">Terminal</button>
   </div>
+  <div id="attach-strip" hidden></div>
+  <input type="file" id="attach-input" accept="image/png,image/jpeg,image/gif,image/webp,audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/webm" multiple hidden>
   <div id="composer-row">
-    <textarea id="prompt" placeholder="描述你要做的事..." rows="1"></textarea>
-    <button class="btn" id="send-btn" title="送出">
+    <button id="attach-btn" type="button" title="Attach an image or audio" aria-label="Attach an image or audio"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg></button>
+    <textarea id="prompt" placeholder="Describe what you want done..." rows="1"></textarea>
+    <button id="model-chip" type="button" aria-haspopup="menu" aria-expanded="false" hidden><span id="model-chip-label"></span><svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M2 3.5l3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="btn" id="send-btn" title="Send">
       <svg id="send-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M8 13V3M8 3L4 7M8 3L12 7" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M8 13V3M8 3L4 7M8 3L12 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
       <svg id="stop-icon" style="display:none" width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="2" y="2" width="8" height="8" rx="1.5" fill="white"/>
+        <rect x="2" y="2" width="8" height="8" rx="1" fill="currentColor"/>
       </svg>
     </button>
   </div>
 </div>
 
-<script src="/static/js/index.js?v=20260501l"></script>
+<script>window.NEXUS_CONFIG = {{ {"defaultWorkdir": default_workdir, "hostname": hostname}|tojson }};</script>
+<script src="/static/js/dialog.js?v=20261205a"></script>
+<script src="/static/js/markdown-stream.js?v=20261205a"></script>
+<script src="/static/js/index.js?v=20261205a"></script>
+<script src="/static/js/changes.js?v=20261205a"></script>
+<script src="/static/js/transfer.js?v=20261205a"></script>
+<script src="/static/js/models.js?v=20261205a"></script>
+<script src="/static/js/attach.js?v=20261205a"></script>
+<script src="/static/js/mentions.js?v=20261205a"></script>
+<script src="/static/js/commands.js?v=20261205a"></script>
+<script src="/static/js/mobile.js?v=20261205a"></script>
 </body>
 </html>
