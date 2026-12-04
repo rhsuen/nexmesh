@@ -22,7 +22,7 @@ Nexus 是一個跑在 Linux 機器上的小型網頁應用程式。它透過
 - **檔案。** 瀏覽、預覽（程式碼、圖片、PDF，以及透過 LibreOffice 預覽 Office 檔）、上傳、下載、
   重新命名、搬移、刪除，以及在機器之間複製檔案。
 - **Git 變更。** 查看 agent 改了什麼、看 diff、只 commit 你選的檔案、還原變更、切換分支。
-- **多台機器。** 在另一台電腦上跑 agent，就能在同一個頁面選它。
+- **多台機器。** 一行指令（頁面上就有）加入另一台電腦，就能在同一個頁面選它。
 - **手機也好用。** 有小螢幕版面；可以安裝成 App，任務完成時會收到通知。
 
 ## 架構
@@ -73,7 +73,19 @@ Nexus 會以 systemd 使用者服務的形式，在這台機器的 Tailscale 位
 
 想手動安裝，或要看所有設定，請看 [deploy/README.md](deploy/README.md)。
 
-要加入其他機器，請看 [nexus-agent/README.md](nexus-agent/README.md)。
+### 加入另一台機器
+
+在 Nexus 裡打開選機器的視窗（或選專案的視窗），按 **Add a machine**。它會給你一行指令，
+在另一台電腦上，用 Nexus 在那裡要代表的使用者執行：
+
+```bash
+curl -fsSL http://<hub>:8089/install.sh | bash -s -- --agent --hub http://<hub>:8089
+```
+
+安裝程式和程式碼都由 hub 提供，所以那台電腦只需要有 systemd 的 Linux 和 Tailscale，
+並用同一個帳號登入（或是 `NEXUS_ALLOWED_USERS` 裡的帳號）。它會裝好 agent、加入 hub，
+頁面會告訴你它已經加入。在那台電腦上，`nexus update` 會更新成 hub 目前的版本，
+`nexus uninstall` 也會把它從 hub 的清單移除。更多說明：[nexus-agent/README.md](nexus-agent/README.md)。
 
 ## 誰能使用
 

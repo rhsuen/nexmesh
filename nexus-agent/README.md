@@ -4,7 +4,19 @@
 
 agent 和 hub 共用同一套程式（repo 裡的 `backend/`），所以遠端機器要放**整個 repo**，不是只放這個資料夾。檔案、git、對話、登入這些 API 寫在 `backend/machine.py`，hub 和 agent 都掛同一份；agent 只多了 token 檢查、向 hub 註冊、在記憶體裡保存聊天事件，以及終端機入口。
 
-## 安裝
+## 安裝（建議）
+
+在 hub 的網頁按 **Add a machine**，把它給的那一行貼到這台機器執行：
+
+```bash
+curl -fsSL http://<hub>:8089/install.sh | bash -s -- --agent --hub http://<hub>:8089
+```
+
+它會從 hub 下載同一版本的程式碼到 `~/nexus`、裝好 Python 套件和 ACP 轉接器、把設定寫進
+`~/.config/nexus/nexus.env`，然後以 systemd 使用者服務 `nexus-agent` 在這台機器的 Tailscale
+位址（port 8001）上執行，並確認 hub 已經列出它。之後用 `nexus status | logs | update | doctor | uninstall` 管理。
+
+## 手動安裝
 
 ```bash
 git clone <repo> ~/nexus && cd ~/nexus/nexus-agent

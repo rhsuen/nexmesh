@@ -27,7 +27,8 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
   download, rename, move, delete, and copy files between machines.
 - **Git changes.** See what the agent changed, read the diff, commit the files you choose,
   undo changes, and switch branches.
-- **More machines.** Run the agent on another computer and pick it from the same page.
+- **More machines.** Add another computer with one line (the page gives it to you), then pick
+  it from the same page.
 - **On your phone.** A layout for small screens; install it as an app, and get a notification
   when a task finishes.
 
@@ -81,7 +82,20 @@ Then use the `nexus` command:
 
 To install by hand instead, or for every setting, see [deploy/README.md](deploy/README.md).
 
-To add another machine, see [nexus-agent/README.md](nexus-agent/README.md).
+### Add another machine
+
+In Nexus, open the machine chooser (or the project picker) and click **Add a machine**. It
+shows one line to run on the other computer, as the user Nexus should work as there:
+
+```bash
+curl -fsSL http://<hub>:8089/install.sh | bash -s -- --agent --hub http://<hub>:8089
+```
+
+The hub hands out its own installer and code, so that computer needs only Linux with systemd
+and Tailscale, signed in with the same account (or one in `NEXUS_ALLOWED_USERS`). It installs
+the agent, joins the hub, and the page tells you when it is there. On that computer, `nexus
+update` takes the hub's current version and `nexus uninstall` also takes it off the hub's list.
+More: [nexus-agent/README.md](nexus-agent/README.md).
 
 ## Who can use it
 
