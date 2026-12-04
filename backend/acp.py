@@ -269,6 +269,7 @@ class EventTranslator:
         self._text_open = False
         self._text_index = 0
         self._announced: set = set()
+        self._finished: set = set()   # calls whose result is sent: a later update must not send it again
         self._calls: dict = {}
         self.text = ""          # last assistant text, for the notification
         self.cost = 0.0
@@ -463,7 +464,7 @@ class EventTranslator:
 
     async def _tool(self, update: dict):
         call_id = update.get("toolCallId")
-        if not call_id:
+        if not call_id or call_id in self._finished:
             return
         seen = self._calls.setdefault(call_id, {"input": {}, "title": "", "kind": "", "diffs": [], "output": "",
                                                 "status": "", "sent_result": False, "images": []})
@@ -516,6 +517,7 @@ class EventTranslator:
                 "output": clip_output(seen["output"]), "diffs": seen["diffs"], "images": seen["images"],
             }, ensure_ascii=False))
             self._calls.pop(call_id, None)
+            self._finished.add(call_id)
 
 
 MAX_OUTPUT = 20000
