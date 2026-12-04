@@ -36,3 +36,27 @@ def test_install_files_need_tailscale(hub_app):
     from fastapi.testclient import TestClient
     outsider = TestClient(hub_app, client=("127.0.0.1", 50000))
     assert outsider.get("/install/nexmesh.tar.gz", headers={"X-Forwarded-For": "8.8.8.8"}).status_code == 403
+
+
+def _run_cli(tmp_path, settings: str, *args):
+    import os
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    (tmp_path / "nexmesh.env").write_text(settings)
+    env = dict(os.environ, NEXMESH_CONFIG_DIR=str(tmp_path))
+    return subprocess.run(["bash", os.path.join(root, "deploy", "nexmesh"), *args],
+                          capture_output=True, text=True, env=env, timeout=30)
+
+
+def test_cli_reads_a_hub_settings_file(tmp_path):
+    # a hub's settings have no NEXMESH_HUB; a missing setting must not stop the command
+    res = _run_cli(tmp_path, "NEXMESH_HOST=100.64.0.1\nNEXMESH_PORT=8089\nNEXMESH_ROLE=hub\n", "url")
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.strip() == "http://100.64.0.1:8089"
+
+
+def test_cli_reads_an_agent_settings_file(tmp_path):
+    res = _run_cli(tmp_path, "NEXMESH_HOST=100.64.0.2\nNEXMESH_PORT=8001\nNEXMESH_ROLE=agent\n"
+                             "NEXMESH_HUB=http://100.64.0.1:8089\n", "url")
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.strip() == "http://100.64.0.1:8089"

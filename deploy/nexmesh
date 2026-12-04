@@ -12,7 +12,8 @@ note() { printf '  %s-%s %s\n' "$Y" "$N" "$1"; }
 die()  { printf '%sError:%s %s\n' "$R" "$N" "$1" >&2; exit 1; }
 
 [ -f "$ENV_FILE" ] || die "No settings in $ENV_FILE. Install NexMesh first: https://github.com/rhsuen/nexmesh"
-setting() { grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2-; }
+# a setting that is not there is empty, not an error (a hub has no NEXMESH_HUB)
+setting() { { grep -E "^$1=" "$ENV_FILE" || true; } | tail -1 | cut -d= -f2-; }
 SERVICE=$(setting NEXMESH_SERVICE); SERVICE=${SERVICE:-nexmesh}
 DIR=$(setting NEXMESH_DIR)
 HOST=$(setting NEXMESH_HOST)
