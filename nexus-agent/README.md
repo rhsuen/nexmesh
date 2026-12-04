@@ -14,6 +14,7 @@
 把整個 `nexus-agent/` 複製到遠端機器即可，至少包含：
 
 - `agent.py`
+- `acp.py`、`acp_settings.py`、`install-acp.sh`
 - `requirements.txt`
 - `.env.example`
 - `agent.service`
@@ -47,49 +48,12 @@ export AGENT_PUBLIC_URL=http://this-node.tailnet.ts.net:8001
 # export DEFAULT_WORKDIR=/home/youruser
 ```
 
-## 前置條件
+## 前置條件（ACP）
 
-遠端機器若要支援對應引擎，該 CLI 必須已安裝且可直接執行：
+2.0 版起，聊天、舊對話列表、歷史、模型與設定選項全部透過 ACP（Agent Client Protocol）取得，不再自己解析各家 CLI。
 
-```bash
-claude --version
-codex --version
-```
+1. 遠端機器要有 `npm`，然後執行 `./install-acp.sh`（會在 `~/.config/nexus-agent/acp` 安裝私有的 Node.js 22 和 Claude、Codex 轉接器）。
+2. 要用哪個引擎，就要先安裝並登入那個 CLI（`claude`、`codex`，或 `opencode`、`gemini`、`agy`（Antigravity））。轉接器沿用它們現有的登入。
+3. `acp.py` 是 hub 的 `backend/acp.py` 的複本；改了 hub 那份要同步複製過來。
 
-如果只安裝了 `claude`，那遠端選 `codex` 仍然不會成功。
-
-## 測試啟動
-
-```bash
-cd ~/nexus-agent
-source .env
-.venv/bin/python agent.py
-```
-
-看到 `Registered with Hub at ...` 後，到 Hub 機器確認：
-
-```bash
-curl http://127.0.0.1:8089/api/nodes
-```
-
-## systemd
-
-```bash
-cd ~/nexus-agent
-sed "s|AGENT_DIR|$(pwd)|g" agent.service | sudo tee /etc/systemd/system/nexus-agent@$(whoami).service
-sudo systemctl daemon-reload
-sudo systemctl enable nexus-agent@$(whoami)
-sudo systemctl restart nexus-agent@$(whoami)
-sudo systemctl status nexus-agent@$(whoami)
-```
-
-## 更新遠端
-
-Hub 這邊更新後，遠端至少要同步：
-
-```bash
-scp hub-machine:~/claude-web/nexus-agent/agent.py ~/nexus-agent/
-scp hub-machine:~/claude-web/nexus-agent/README.md ~/nexus-agent/
-scp hub-machine:~/claude-web/nexus-agent/requirements.txt ~/nexus-agent/
-sudo systemctl restart nexus-agent@$(whoami)
-```
+沒有安裝轉接器的引擎不會出現在選單裡。
