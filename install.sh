@@ -131,6 +131,13 @@ ask() {
   case "$answer" in ""|y|Y|yes|Yes) return 0 ;; *) return 1 ;; esac
 }
 
+# What NexMesh itself installs on the system, so `nexmesh uninstall` can offer to take it away again
+# and leave alone what was there before. One "apt <package>", "tailscale" or "linger" per line.
+record_installed() {
+  mkdir -p "$CONFIG_DIR"
+  grep -qxF "$1" "$CONFIG_DIR/installed-by-nexmesh" 2>/dev/null || echo "$1" >> "$CONFIG_DIR/installed-by-nexmesh"
+}
+
 load_env() {   # KEY=VALUE lines only; never run the file
   local key value
   while IFS='=' read -r key value; do
@@ -178,6 +185,7 @@ check_packages() {
       sudo apt-get update -qq 2>&1 | indent || true
       sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}" 2>&1 | indent \
         || die "apt could not install ${missing[*]} (see above). Check that this machine can reach its package mirror, then run the installer again."
+      local pkg; for pkg in "${missing[@]}"; do record_installed "apt $pkg"; done
     else
       die "NexMesh needs: ${missing[*]}"
     fi
@@ -215,6 +223,7 @@ check_tailscale() {
     warn "Tailscale decides who may use NexMesh, and it is not installed."
     if ask "Install Tailscale with its official script (needs sudo)?"; then
       curl -fsSL https://tailscale.com/install.sh | sh 2>&1 | indent
+      command -v tailscale >/dev/null && record_installed tailscale
     else
       die "Install Tailscale (https://tailscale.com/download), sign in with 'sudo tailscale up', then run this again."
     fi
@@ -511,6 +520,7 @@ EOF
   ok "Service $NEXMESH_SERVICE started"
   if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != "yes" ]; then
     if loginctl enable-linger "$(id -un)" 2>/dev/null || sudo loginctl enable-linger "$(id -un)"; then
+      record_installed linger
       ok "NexMesh keeps running after you log out"
     else
       warn "Could not turn on lingering: NexMesh stops when you log out. Fix: sudo loginctl enable-linger $(id -un)"

@@ -58,3 +58,33 @@ jobs:
           # the tests run as root here; Git refuses a checkout owned by another user
           git config --global --add safe.directory '*'
           .venv/bin/pytest -q
+
+  uninstall:
+    # A fresh machine: the installer records what it installs, and `nexmesh uninstall --purge`
+    # removes exactly that, leaving what was there before.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start without Redis; git is already there
+        run: |
+          sudo apt-get remove -y -qq redis-server redis-tools || true
+          dpkg-query -W -f='${Status}\n' git | grep -q 'install ok installed'
+      - name: The installer's package step, for a hub
+        run: |
+          mkdir cfg
+          NEXMESH_YES=1 CONFIG_DIR="$PWD/cfg" bash -c 'source <(sed "\$d" install.sh); ROLE=hub; check_packages'
+          cat cfg/installed-by-nexmesh
+          grep -qx 'apt redis-server' cfg/installed-by-nexmesh
+          if grep -q '^apt git$' cfg/installed-by-nexmesh; then echo "git was already there"; exit 1; fi
+          redis-cli ping
+      - name: Uninstall with --purge
+        run: |
+          mkdir app data
+          printf 'NEXMESH_ROLE=hub\nNEXMESH_SERVICE=nexmesh-ci\nNEXMESH_HOST=127.0.0.1\nNEXMESH_PORT=9\nNEXMESH_DIR=%s\nNEXMESH_DATA_DIR=%s\n' \
+            "$PWD/app" "$PWD/data" > cfg/nexmesh.env
+          NEXMESH_CONFIG_DIR="$PWD/cfg" bash deploy/nexmesh uninstall --purge </dev/null
+      - name: Redis is gone, git stayed
+        run: |
+          if dpkg-query -W -f='${Status}\n' redis-server 2>/dev/null | grep -q 'install ok installed'; then echo "Redis is still installed"; exit 1; fi
+          dpkg-query -W -f='${Status}\n' git | grep -q 'install ok installed'
+          test ! -e cfg && test ! -e app && test ! -e data

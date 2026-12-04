@@ -91,7 +91,7 @@ Then use the `nexmesh` command:
 | `nexmesh doctor` | check everything it needs |
 | `nexmesh config` | edit the settings, then `nexmesh restart` |
 | `nexmesh adapters add codex` | install the adapter Codex (or Claude Code) needs; `remove` takes it away |
-| `nexmesh uninstall` | remove it (asks before deleting any data) |
+| `nexmesh uninstall` | remove it. It asks before deleting any data, and offers to remove what the installer added to the system (packages, Tailscale), never what was there before |
 
 To install by hand instead, or for every setting, see [deploy/README.md](deploy/README.md).
 

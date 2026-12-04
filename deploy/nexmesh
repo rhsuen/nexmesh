@@ -42,7 +42,8 @@ ${B}nexmesh${N}: manage NexMesh
   nexmesh adapters      which ACP adapters are installed
   nexmesh adapters add|remove claude|codex
                         install or remove the adapter Claude Code or Codex needs
-  nexmesh uninstall     remove the service and this command (asks about the data)
+  nexmesh uninstall     remove the service and this command (asks about the data, and about
+                        what the installer added to the system; --yes, --purge: see --help)
 EOF
 }
 
@@ -113,10 +114,100 @@ safe_to_delete() {
   [ -n "$1" ] && [ "$real" != "/" ] && [ "$real" != "$(realpath "$HOME")" ] && case "$(realpath "$HOME")/" in "$real"/*) false ;; *) true ;; esac
 }
 
+# A yes/no question, "no" unless answered y. With --yes the NexMesh questions are answered yes,
+# and with --purge so are the ones about what the installer added to the system.
+ASSUME=""
+confirm() {   # kind question
+  local a
+  case "$1:$ASSUME" in nexmesh:yes|nexmesh:purge|system:purge) echo "$2 yes"; return 0 ;; esac
+  if ! { : </dev/tty; } 2>/dev/null; then echo "$2 no (no terminal to ask in; see nexmesh uninstall --help)"; return 1; fi
+  read -r -p "$2 [y/N] " a </dev/tty || a=n
+  case "$a" in y|Y|yes) return 0 ;; *) return 1 ;; esac
+}
+
+# The machines that joined this hub: they stay installed, so tell which ones.
+joined_machines() {
+  curl -sf -m 5 "$(url)/api/nodes" 2>/dev/null | python3 -c '
+import json, sys
+for n in json.load(sys.stdin).get("nodes", []):
+    if n.get("id") != "local":
+        print("    " + n.get("name", "?") + "  " + n.get("url", ""))' 2>/dev/null || true
+}
+
+# What the installer added to the system (installed-by-nexmesh), offered for removal one kind at a
+# time. Anything that was there before NexMesh is not on that list, so it is never touched.
+# installed, not just removed with its config files left behind
+apt_installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q '^install ok installed'; }
+
+remove_installed() {   # the list's lines
+  local line pkgs=() extra=() tailscale=0 linger=0 p
+  while read -r line; do
+    case "$line" in
+      "apt "*) p=${line#apt }; apt_installed "$p" && pkgs+=("$p") ;;
+      tailscale) command -v tailscale >/dev/null && tailscale=1 ;;
+      linger) linger=1 ;;
+    esac
+  done <<<"$1"
+  [ ${#pkgs[@]} -eq 0 ] && [ "$tailscale" = 0 ] && [ "$linger" = 0 ] && return 0
+  echo
+  echo "The NexMesh installer added these to this machine (what was here before is not listed):"
+  [ ${#pkgs[@]} -gt 0 ] && echo "  - apt packages: ${pkgs[*]}"
+  [ "$tailscale" = 1 ] && echo "  - Tailscale"
+  [ "$linger" = 1 ] && echo "  - keeping your services running after you log out (lingering)"
+
+  if [ ${#pkgs[@]} -gt 0 ]; then
+    # apt also removes what depends on a package: see first, and leave it to you if that is more
+    while read -r p; do
+      case " ${pkgs[*]} " in *" $p "*) ;; *) extra+=("$p") ;; esac
+    done < <(apt-get -s remove "${pkgs[@]}" 2>/dev/null | awk '/^Remv /{print $2}')
+    if [ ${#extra[@]} -gt 0 ] && [ "$ASSUME" = purge ]; then
+      echo "Not removing ${pkgs[*]}: apt would also remove ${extra[*]}, which you may use. Remove them yourself if you want."
+    elif [ ${#extra[@]} -gt 0 ] && ! confirm system "Remove ${pkgs[*]}? apt would ALSO remove ${extra[*]}, which other programs installed since may need."; then
+      echo "Kept ${pkgs[*]}."
+    elif [ ${#extra[@]} -gt 0 ] || confirm system "Remove ${pkgs[*]} (needs sudo)?"; then
+      sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq "${pkgs[@]}" >/dev/null && echo "Removed ${pkgs[*]}. ('sudo apt autoremove' clears what they brought along.)"
+    else
+      echo "Kept ${pkgs[*]}."
+    fi
+  fi
+  if [ "$tailscale" = 1 ]; then
+    if confirm system "Remove Tailscale? This machine leaves your tailnet: a connection over Tailscale (SSH too) will drop."; then
+      sudo tailscale logout >/dev/null 2>&1 || true
+      if apt_installed tailscale; then
+        sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq tailscale >/dev/null
+        sudo rm -f /etc/apt/sources.list.d/tailscale.list /usr/share/keyrings/tailscale-archive-keyring.gpg
+        echo "Removed Tailscale. Delete this machine in the Tailscale admin console too."
+      else
+        echo "Tailscale was not installed with apt here; remove it the way your system installs packages."
+      fi
+    else
+      echo "Kept Tailscale."
+    fi
+  fi
+  if [ "$linger" = 1 ]; then
+    if confirm system "Stop keeping your services running after you log out (NexMesh turned that on)?"; then
+      loginctl disable-linger "$(id -un)" 2>/dev/null || sudo loginctl disable-linger "$(id -un)"
+      echo "Lingering is off."
+    else
+      echo "Kept lingering on."
+    fi
+  fi
+}
+
 uninstall() {
-  local bin="${BIN_DIR:-$HOME/.local/bin}/nexmesh" path
-  read -r -p "Remove the NexMesh service and the 'nexmesh' command? [y/N] " a </dev/tty
-  case "$a" in y|Y|yes) ;; *) echo "Nothing removed."; return ;; esac
+  local bin="${BIN_DIR:-$HOME/.local/bin}/nexmesh" path arg installed="" machines
+  for arg in "$@"; do
+    case "$arg" in
+      -y|--yes) [ "$ASSUME" = purge ] || ASSUME=yes ;;
+      --purge) ASSUME=purge ;;
+      -h|--help) echo "nexmesh uninstall [--yes] [--purge]"
+                 echo "  --yes    remove NexMesh, its code and data without asking"
+                 echo "  --purge  that, and what the installer added to the system (apt packages, Tailscale)"
+                 return 0 ;;
+      *) die "Unknown option: $arg (nexmesh uninstall --help)" ;;
+    esac
+  done
+  confirm nexmesh "Remove the NexMesh service and the 'nexmesh' command?" || { echo "Nothing removed."; return 0; }
   if [ "$ROLE" = agent ]; then
     # take it off the hub's list too
     local id; id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["node_id"])' "$DATA/agent_config.json" 2>/dev/null || true)
@@ -125,22 +216,33 @@ uninstall() {
     else
       echo "Could not remove it from the hub's list; remove it there if it stays."
     fi
+  else
+    machines=$(joined_machines)
   fi
   systemctl --user disable --now "$SERVICE" 2>/dev/null || true
   rm -f "$HOME/.config/systemd/user/$SERVICE.service"
-  systemctl --user daemon-reload
+  systemctl --user daemon-reload 2>/dev/null || true
   echo "Service removed."
-  read -r -p "Also delete the code ($DIR) and the data ($DATA: chat records, adapters)? [y/N] " a </dev/tty
-  case "$a" in
-    y|Y|yes)
-      for path in "$DIR" "$DATA" "$CONFIG_DIR"; do
-        if safe_to_delete "$path"; then rm -rf "$path"; else echo "Not deleting $path: it is not only NexMesh's."; fi
-      done
-      echo "Code, data and settings deleted." ;;
-    *) echo "Kept $DIR, $DATA and $CONFIG_DIR." ;;
-  esac
+  # read before the settings folder may go
+  [ -f "$CONFIG_DIR/installed-by-nexmesh" ] && installed=$(cat "$CONFIG_DIR/installed-by-nexmesh")
+  if confirm nexmesh "Also delete the code ($DIR) and the data ($DATA: chat records, adapters)?"; then
+    for path in "$DIR" "$DATA" "$CONFIG_DIR"; do
+      [ -n "$path" ] || continue
+      if safe_to_delete "$path"; then rm -rf "$path"; else echo "Not deleting $path: it is not only NexMesh's."; fi
+    done
+    echo "Code, data and settings deleted."
+  else
+    echo "Kept $DIR, $DATA and $CONFIG_DIR."
+  fi
   [ -L "$bin" ] && rm -f "$bin"
+  remove_installed "$installed"
+  echo
   echo "NexMesh is uninstalled. Your agents' own chats and sign-ins were not touched."
+  if [ -n "${machines:-}" ]; then
+    echo
+    echo "These machines had joined this hub and still run NexMesh; run 'nexmesh uninstall' on each:"
+    echo "$machines"
+  fi
 }
 
 declare -A ADAPTER_PKG=([claude]=@agentclientprotocol/claude-agent-acp [codex]=@agentclientprotocol/codex-acp)
@@ -204,7 +306,7 @@ case "${1:-}" in
   doctor) doctor ;;
   url) open_url ;;
   config) "${EDITOR:-nano}" "$ENV_FILE" && echo "Run 'nexmesh restart' to use the new settings." ;;
-  uninstall) uninstall ;;
+  uninstall) shift; uninstall "$@" ;;
   ""|-h|--help|help) usage ;;
   *) usage; exit 2 ;;
 esac

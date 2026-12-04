@@ -81,7 +81,7 @@ curl -fsSL https://raw.githubusercontent.com/rhsuen/nexmesh/main/install.sh | ba
 | `nexmesh doctor` | 檢查它需要的所有東西 |
 | `nexmesh config` | 編輯設定，之後執行 `nexmesh restart` |
 | `nexmesh adapters add codex` | 安裝 Codex（或 Claude Code）需要的轉接器；`remove` 則是移除 |
-| `nexmesh uninstall` | 移除（刪除任何資料前都會先問） |
+| `nexmesh uninstall` | 移除。刪除任何資料前都會先問；也會詢問要不要移除安裝程式當初幫你裝的東西（套件、Tailscale），原本就有的一律不動 |
 
 想手動安裝，或要看所有設定，請看 [deploy/README.md](deploy/README.md)。
 

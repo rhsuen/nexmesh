@@ -60,3 +60,26 @@ def test_cli_reads_an_agent_settings_file(tmp_path):
                              "NEXMESH_HUB=http://100.64.0.1:8089\n", "url")
     assert res.returncode == 0, res.stderr
     assert res.stdout.strip() == "http://100.64.0.1:8089"
+
+
+def test_uninstall_help_and_bad_option(tmp_path):
+    settings = "NEXMESH_ROLE=hub\nNEXMESH_SERVICE=nexmesh-pytest-none\n"
+    assert "--purge" in _run_cli(tmp_path, settings, "uninstall", "--help").stdout
+    assert _run_cli(tmp_path, settings, "uninstall", "--bogus").returncode != 0
+
+
+def test_uninstall_yes_removes_only_nexmesh(tmp_path):
+    cfg, app, data, bin_dir = (tmp_path / n for n in ("cfg", "app", "data", "bin"))
+    for d in (cfg, app, data, bin_dir):
+        d.mkdir()
+    (bin_dir / "nexmesh").symlink_to("/bin/true")
+    # what the installer recorded: a package that is not installed is skipped, nothing is asked
+    (cfg / "installed-by-nexmesh").write_text("apt nexmesh-no-such-package\n")
+    settings = (f"NEXMESH_ROLE=hub\nNEXMESH_SERVICE=nexmesh-pytest-none\nNEXMESH_HOST=127.0.0.1\n"
+                f"NEXMESH_PORT=9\nNEXMESH_DIR={app}\nNEXMESH_DATA_DIR={data}\nNEXMESH_BIN_DIR={bin_dir}\n")
+    res = _run_cli(cfg, settings, "uninstall", "--yes")
+    assert res.returncode == 0, res.stderr
+    assert "uninstalled" in res.stdout
+    assert "installer added" not in res.stdout
+    assert not app.exists() and not data.exists() and not cfg.exists()
+    assert not (bin_dir / "nexmesh").exists()
