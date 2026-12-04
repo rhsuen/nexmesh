@@ -3,12 +3,10 @@ import json
 
 from pywebpush import webpush, WebPushException
 
+from backend.config import PUSH_SUBS_FILE, VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY_FILE
 from backend.storage import delete_push_subscriptions, load_push_subscriptions
 
-VAPID_PRIVATE_KEY = "/home/youruser/claude-web/vapid_private.pem"
-VAPID_PUBLIC_KEY_FILE = "/home/youruser/claude-web/vapid_public.txt"
 VAPID_CLAIMS = {"sub": "mailto:admin@localhost"}
-PUSH_SUBS_FILE = "/home/youruser/claude-web/push_subscriptions.json"
 
 
 def get_vapid_public_key() -> str:

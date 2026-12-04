@@ -2,7 +2,7 @@ import asyncio
 import json
 import sqlite3
 
-DB_PATH = "/home/youruser/claude-web/nexus.db"
+from backend.config import DB_PATH, DEFAULT_WORKDIR
 
 
 def _db_connect():
@@ -144,7 +144,7 @@ def _save_imported_sessions_sync(records: list[dict]):
                 rec.get("provider", "claude"),
                 rec.get("providerLabel"),
                 rec.get("title", "Imported"),
-                rec.get("workdir", "/home/youruser"),
+                rec.get("workdir", DEFAULT_WORKDIR),
                 rec.get("nodeId", "local"),
                 rec.get("nodeName", "Local"),
                 rec.get("createdAt"),

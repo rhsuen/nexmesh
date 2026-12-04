@@ -4,7 +4,8 @@ from typing import Optional
 
 import redis.asyncio as aioredis
 
-REDIS_URL = "redis://localhost:6379"
+from backend.config import REDIS_URL
+
 TASK_TTL = 86400
 IMPORTED_SESSIONS_KEY = "nexus:ui:imported_sessions"
 
