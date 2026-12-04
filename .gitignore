@@ -12,3 +12,7 @@ vapid_private.pem
 
 .claude/settings.local.json
 *.tar.gz
+
+# local tooling, not part of the project
+.claude/
+openspec/
