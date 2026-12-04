@@ -59,6 +59,7 @@ from backend.push import (
 )
 from backend import acp
 from backend import auth
+from backend import bundle
 from backend import transfer
 from backend import machine
 from backend.files import raw_file_impl, upload_impl
@@ -381,7 +382,13 @@ async def list_nodes():
 
 @app.post("/api/nodes")
 async def register_node(req: RegisterNodeRequest):
-    return await register_node_impl(req, storage_node_save=storage_node_save)
+    result = await register_node_impl(req, storage_node_save=storage_node_save)
+    if isinstance(result, dict) and result.get("ok"):
+        # an agent installed again gets a new id: drop the old entry for the same address
+        for node in await storage_nodes_get_all():
+            if node.get("url", "").rstrip("/") == result["node"]["url"] and node["id"] != result["node"]["id"]:
+                await storage_node_delete(node["id"])
+    return result
 
 
 @app.delete("/api/nodes/{node_id}")
@@ -397,6 +404,22 @@ async def rotate_node_token(node_id: str, req: RotateTokenRequest):
         storage_node_get=storage_node_get,
         storage_node_save=storage_node_save,
     )
+
+
+# ── Adding a machine: the installer and the code it installs (backend/bundle.py) ──
+
+@app.get("/install.sh")
+async def install_script():
+    return Response(content=bundle.installer(), media_type="text/plain; charset=utf-8",
+                    headers={"Cache-Control": "no-store"})
+
+
+@app.get("/install/nexus.tar.gz")
+async def install_bundle():
+    data, version = bundle.bundle()
+    return Response(content=data, media_type="application/gzip",
+                    headers={"Cache-Control": "no-store", "X-Nexus-Version": version,
+                             "Content-Disposition": 'attachment; filename="nexus.tar.gz"'})
 
 
 # ── Push notifications ────────────────────────────────────────────────────────
