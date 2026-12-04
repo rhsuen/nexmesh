@@ -19,8 +19,12 @@ HOST=$(setting NEXUS_HOST)
 PORT=$(setting NEXUS_PORT); PORT=${PORT:-8089}
 DATA=$(setting NEXUS_DATA_DIR)
 BIN_DIR=$(setting NEXUS_BIN_DIR)
+ROLE=$(setting NEXUS_ROLE); ROLE=${ROLE:-hub}
+HUB=$(setting NEXUS_HUB)
 
 url() { echo "http://$HOST:$PORT"; }
+# where you open Nexus: this machine, or for an agent the hub it belongs to
+open_url() { if [ "$ROLE" = agent ]; then echo "$HUB"; else url; fi; }
 
 usage() {
   cat <<EOF
@@ -42,16 +46,35 @@ doctor() {
   PROBLEMS=0
   echo "${B}Nexus${N}"
   if systemctl --user is-active --quiet "$SERVICE"; then good "Service $SERVICE is running"; else bad "Service $SERVICE is not running (nexus logs)"; fi
-  local code; code=$(curl -s -o /dev/null -w '%{http_code}' "$(url)/" 2>/dev/null || true)
-  if [ "$code" = "200" ]; then good "Answers at $(url)"; else bad "No answer at $(url) (HTTP ${code:-none})"; fi
-  [ -d "$DIR/.git" ] && good "Code: $DIR ($(git -C "$DIR" log -1 --format='%h, %cr'))" || bad "No code in $DIR"
+  if [ "$ROLE" = agent ]; then
+    if curl -sf "$(url)/api/health" 2>/dev/null | grep -q '"node_id"'; then good "Agent answers at $(url)"; else bad "No answer at $(url)"; fi
+    local listed
+    listed=$(curl -sf -m 10 "$HUB/api/nodes" 2>/dev/null | python3 -c '
+import json, sys
+url = sys.argv[1]
+n = [n for n in json.load(sys.stdin).get("nodes", []) if n.get("url", "").rstrip("/") == url]
+print(n[0].get("status", "?") if n else "missing")' "$(url)" 2>/dev/null || echo unreachable)
+    case "$listed" in
+      online) good "Listed by the hub at $HUB" ;;
+      unreachable) bad "Cannot reach the hub at $HUB" ;;
+      missing) bad "The hub at $HUB does not list this machine (nexus restart registers it again)" ;;
+      *) bad "The hub lists this machine as $listed" ;;
+    esac
+  else
+    local code; code=$(curl -s -o /dev/null -w '%{http_code}' "$(url)/" 2>/dev/null || true)
+    if [ "$code" = "200" ]; then good "Answers at $(url)"; else bad "No answer at $(url) (HTTP ${code:-none})"; fi
+  fi
+  if [ -d "$DIR/.git" ]; then good "Code: $DIR ($(git -C "$DIR" log -1 --format='%h, %cr'))"
+  elif [ -f "$DIR/.nexus-version" ]; then good "Code: $DIR (version $(cat "$DIR/.nexus-version"), from the hub)"
+  else bad "No code in $DIR"; fi
 
   echo "${B}Needed${N}"
   local ts_ip; ts_ip=$(tailscale ip -4 2>/dev/null | head -1 || true)
   if [ -z "$ts_ip" ]; then bad "Tailscale is not signed in (sudo tailscale up)"
   elif [ "$ts_ip" != "$HOST" ]; then bad "Tailscale address is $ts_ip but Nexus listens on $HOST: set NEXUS_HOST in $ENV_FILE"
   else good "Tailscale: $ts_ip"; fi
-  if [ "$(redis-cli -h 127.0.0.1 ping 2>/dev/null)" = "PONG" ]; then good "Redis is running"
+  if [ "$ROLE" = agent ]; then :
+  elif [ "$(redis-cli -h 127.0.0.1 ping 2>/dev/null)" = "PONG" ]; then good "Redis is running"
   elif command -v redis-cli >/dev/null; then bad "Redis is not answering (sudo systemctl start redis-server)"
   else note "Cannot check Redis (no redis-cli)"; fi
   local node="$DATA/acp/node_modules/node/bin/node"
@@ -81,6 +104,15 @@ uninstall() {
   local bin="${BIN_DIR:-$HOME/.local/bin}/nexus" path
   read -r -p "Remove the Nexus service and the 'nexus' command? [y/N] " a </dev/tty
   case "$a" in y|Y|yes) ;; *) echo "Nothing removed."; return ;; esac
+  if [ "$ROLE" = agent ]; then
+    # take it off the hub's list too
+    local id; id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["node_id"])' "$DATA/agent_config.json" 2>/dev/null || true)
+    if [ -n "$id" ] && curl -sf -m 10 -X DELETE "$HUB/api/nodes/$id" >/dev/null 2>&1; then
+      echo "Removed from the Nexus at $HUB."
+    else
+      echo "Could not remove it from the hub's list; remove it there if it stays."
+    fi
+  fi
   systemctl --user disable --now "$SERVICE" 2>/dev/null || true
   rm -f "$HOME/.config/systemd/user/$SERVICE.service"
   systemctl --user daemon-reload
@@ -101,12 +133,18 @@ uninstall() {
 case "${1:-}" in
   status)
     systemctl --user --no-pager status "$SERVICE" | head -5 || true
-    echo; echo "Open: $(url)" ;;
+    echo
+    if [ "$ROLE" = agent ]; then echo "This machine is part of the Nexus at $HUB"; else echo "Open: $(url)"; fi ;;
   logs)
     shift; journalctl --user -u "$SERVICE" --no-pager -n 100 "$@" ;;
   start|stop|restart)
     systemctl --user "$1" "$SERVICE" && echo "Nexus: $1 done." ;;
   update)
+    if [ "$ROLE" = agent ]; then
+      # the hub's installer and code, so this machine matches the hub
+      script=$(curl -fsSL "$HUB/install.sh") || die "Cannot reach the hub at $HUB."
+      exec bash -c "$script" nexus-install --agent --hub "$HUB" --update
+    fi
     [ -d "$DIR/.git" ] || die "No code in $DIR"
     # get the new code first, so the new version's installer does the rest
     BRANCH=$(setting NEXUS_BRANCH); BRANCH=${BRANCH:-main}
@@ -115,7 +153,7 @@ case "${1:-}" in
       || die "$DIR has changes of its own, so it cannot be updated. Commit or remove them first."
     exec bash "$DIR/install.sh" --update ;;
   doctor) doctor ;;
-  url) url ;;
+  url) open_url ;;
   config) "${EDITOR:-nano}" "$ENV_FILE" && echo "Run 'nexus restart' to use the new settings." ;;
   uninstall) uninstall ;;
   ""|-h|--help|help) usage ;;

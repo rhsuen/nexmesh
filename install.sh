@@ -8,10 +8,15 @@
 # systemd user service listening on this machine's Tailscale address. Run it again to update.
 # Afterwards, `nexus` manages it: nexus status | logs | restart | update | doctor | uninstall.
 #
+# Or make this machine one more machine of an existing Nexus (its "Add a machine" button gives
+# the line). The hub hands out this script and its own code, so no repository is needed:
+#
+#   curl -fsSL http://<hub>:8089/install.sh | bash -s -- --agent --hub http://<hub>:8089
+#
 # Settings (environment), all optional:
 #   NEXUS_DIR        where the code goes             (default ~/nexus)
 #   NEXUS_DATA_DIR   Nexus's data and the adapters    (default ~/.local/share/nexus)
-#   NEXUS_PORT       port                             (default 8089)
+#   NEXUS_PORT       port                             (default 8089; an agent 8001)
 #   NEXUS_REPO       git repository                   (default https://github.com/rhsuen/nexus.git)
 #   NEXUS_BRANCH     branch                           (default main)
 #   NEXUS_YES=1      answer yes to every question (for unattended installs)
@@ -22,8 +27,17 @@
 set -euo pipefail
 
 main() {
-  local update=0
-  [ "${1:-}" = "--update" ] && update=1
+  local update=0 role=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --update) update=1 ;;
+      --agent) role=agent ;;
+      --hub) shift; NEXUS_HUB="${1:-}"; role=agent ;;
+      --hub=*) NEXUS_HUB="${1#--hub=}"; role=agent ;;
+      *) die "Unknown option: $1" ;;
+    esac
+    shift
+  done
 
   CONFIG_DIR="${NEXUS_CONFIG_DIR:-$HOME/.config/nexus}"
   ENV_FILE="$CONFIG_DIR/nexus.env"
@@ -31,6 +45,18 @@ main() {
   if [ -f "$ENV_FILE" ]; then
     update=1
     load_env "$ENV_FILE"
+  fi
+  # one Nexus per machine: the hub's machine is already in it as "Local"
+  if [ -n "${NEXUS_ROLE:-}" ] && [ -n "$role" ] && [ "$role" != "$NEXUS_ROLE" ]; then
+    die "This machine already runs Nexus as its $NEXUS_ROLE ($ENV_FILE). Run 'nexus uninstall' first to change that."
+  fi
+  ROLE="${role:-${NEXUS_ROLE:-hub}}"
+  if [ "$ROLE" = agent ]; then
+    NEXUS_HUB="${NEXUS_HUB%/}"
+    [ -n "$NEXUS_HUB" ] || die "Say which Nexus this machine joins: --hub http://<hub>:8089"
+    NEXUS_DATA_DIR="${NEXUS_DATA_DIR:-$HOME/.local/share/nexus-agent}"
+    NEXUS_PORT="${NEXUS_PORT:-8001}"
+    NEXUS_SERVICE="${NEXUS_SERVICE:-nexus-agent}"
   fi
   NEXUS_DIR="${NEXUS_DIR:-$HOME/nexus}"
   NEXUS_DATA_DIR="${NEXUS_DATA_DIR:-$HOME/.local/share/nexus}"
@@ -42,11 +68,16 @@ main() {
   BIN_DIR="$NEXUS_BIN_DIR"
   UNIT_DIR="$HOME/.config/systemd/user"
 
-  title "Nexus installer"
+  title "$([ "$ROLE" = agent ] && echo "Nexus: adding this machine to $NEXUS_HUB" || echo "Nexus installer")"
   check_system
   check_packages
   check_tailscale
-  get_code
+  if [ "$ROLE" = agent ]; then
+    check_hub
+    get_code_from_hub
+  else
+    get_code
+  fi
   install_python
   step "Installing the agent adapters (Node.js 22, Claude and Codex ACP)"
   bash "$NEXUS_DIR/deploy/install-acp.sh" "$NEXUS_DATA_DIR/acp" 2>&1 | indent
@@ -83,7 +114,7 @@ ask() {
 load_env() {   # KEY=VALUE lines only; never run the file
   local key value
   while IFS='=' read -r key value; do
-    case "$key" in NEXUS_DIR|NEXUS_DATA_DIR|NEXUS_PORT|NEXUS_SERVICE|NEXUS_REPO|NEXUS_BRANCH|NEXUS_BIN_DIR)
+    case "$key" in NEXUS_DIR|NEXUS_DATA_DIR|NEXUS_PORT|NEXUS_SERVICE|NEXUS_REPO|NEXUS_BRANCH|NEXUS_BIN_DIR|NEXUS_ROLE|NEXUS_HUB)
       [ -n "${!key:-}" ] || printf -v "$key" '%s' "$value" ;;
     esac
   done < <(grep -E '^[A-Z_]+=' "$1")
@@ -105,8 +136,9 @@ python_ok() { python3 -c 'import sys, ensurepip; sys.exit(0 if sys.version_info 
 check_packages() {
   local missing=() apt_ok=0 pyver
   command -v apt-get >/dev/null && apt_ok=1
-  command -v git >/dev/null || missing+=(git)
+  [ "$ROLE" = agent ] || command -v git >/dev/null || missing+=(git)
   command -v curl >/dev/null || missing+=(curl)
+  command -v tar >/dev/null || missing+=(tar)
   if ! command -v python3 >/dev/null; then
     missing+=(python3 python3-venv)
   elif ! python_ok; then
@@ -115,7 +147,7 @@ check_packages() {
     pyver=$(python3 -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')
     missing+=("python$pyver-venv")
   fi
-  if ! redis_ok; then
+  if [ "$ROLE" = hub ] && ! redis_ok; then
     command -v redis-server >/dev/null || missing+=(redis-server)
   fi
 
@@ -130,6 +162,7 @@ check_packages() {
     fi
   fi
   python_ok || die "Python's venv module still does not work. Install python3-venv and try again."
+  if [ "$ROLE" = agent ]; then ok "$(python3 -V)"; return 0; fi
   ok "$(python3 -V), $(git --version | cut -d' ' -f1-3)"
 
   if ! redis_ok; then
@@ -179,6 +212,46 @@ check_tailscale() {
   ok "Signed in to Tailscale as ${TS_NAME:-this machine} ($TS_IP)"
 }
 
+check_hub() {
+  step "Checking the hub"
+  local reply code
+  reply=$(curl -s -m 10 -w '\n%{http_code}' "$NEXUS_HUB/manifest.json" 2>/dev/null || true)
+  code=${reply##*$'\n'}
+  case "$code" in
+    200) grep -q '"Nexus' <<<"$reply" || die "$NEXUS_HUB answers, but it is not Nexus." ;;
+    403) die "The hub refused this machine: $(sed -n 's/.*"error": *"\([^"]*\)".*/\1/p' <<<"$reply" | head -1)
+       It lets in devices of the Tailscale users it allows. Sign this machine in to Tailscale with
+       the same account as the hub, or ask the hub's owner to add your account (NEXUS_ALLOWED_USERS)." ;;
+    000|"") die "Cannot reach the hub at $NEXUS_HUB from here. Check the address, and that both machines are on Tailscale." ;;
+    *) die "The hub at $NEXUS_HUB answered HTTP $code." ;;
+  esac
+  ok "Reached the hub at $NEXUS_HUB"
+}
+
+# An agent runs the hub's own code, downloaded from it: the same version, with no repository.
+get_code_from_hub() {
+  step "Getting the code from the hub"
+  local tmp new
+  if [ -e "$NEXUS_DIR" ] && [ ! -f "$NEXUS_DIR/.nexus-source" ] && [ -n "$(ls -A "$NEXUS_DIR" 2>/dev/null)" ]; then
+    die "$NEXUS_DIR already exists and is not a Nexus agent. Set NEXUS_DIR to another folder."
+  fi
+  tmp=$(mktemp)
+  curl -fsS -m 120 -o "$tmp" "$NEXUS_HUB/install/nexus.tar.gz" || { rm -f "$tmp"; die "Could not download the code from the hub."; }
+  new="$NEXUS_DIR.new"
+  rm -rf "$new" && mkdir -p "$new"
+  tar -xzf "$tmp" -C "$new" || { rm -rf "$tmp" "$new"; die "The code from the hub did not unpack."; }
+  rm -f "$tmp"
+  [ -f "$new/nexus-agent/agent.py" ] || { rm -rf "$new"; die "The hub sent something that is not Nexus."; }
+  # keep the installed Python packages; replace everything else
+  [ -d "$NEXUS_DIR/.venv" ] && mv "$NEXUS_DIR/.venv" "$new/.venv"
+  echo "hub $NEXUS_HUB" > "$new/.nexus-source"
+  rm -rf "$NEXUS_DIR.old"
+  [ -e "$NEXUS_DIR" ] && mv "$NEXUS_DIR" "$NEXUS_DIR.old"
+  mv "$new" "$NEXUS_DIR"
+  rm -rf "$NEXUS_DIR.old"
+  ok "Version $(cat "$NEXUS_DIR/.nexus-version" 2>/dev/null || echo "?") in $NEXUS_DIR"
+}
+
 # ── Install ──────────────────────────────────────────────────────────────────
 
 get_code() {
@@ -200,7 +273,9 @@ get_code() {
 install_python() {
   step "Installing Python packages"
   [ -x "$NEXUS_DIR/.venv/bin/python" ] || python3 -m venv "$NEXUS_DIR/.venv"
-  "$NEXUS_DIR/.venv/bin/pip" install --quiet --disable-pip-version-check -r "$NEXUS_DIR/requirements.txt" 2>&1 | indent
+  local reqs="$NEXUS_DIR/requirements.txt"
+  [ "$ROLE" = agent ] && reqs="$NEXUS_DIR/nexus-agent/requirements.txt"
+  "$NEXUS_DIR/.venv/bin/pip" install --quiet --disable-pip-version-check -r "$reqs" 2>&1 | indent
   ok "Packages installed in $NEXUS_DIR/.venv"
 }
 
@@ -220,9 +295,19 @@ write_config() {
     echo "NEXUS_REPO=$NEXUS_REPO"
     echo "NEXUS_BRANCH=$NEXUS_BRANCH"
     echo "NEXUS_BIN_DIR=$NEXUS_BIN_DIR"
-    # keep anything the owner added (NEXUS_ALLOWED_USERS, ...)
+    echo "NEXUS_ROLE=$ROLE"
+    if [ "$ROLE" = agent ]; then
+      # what nexus-agent/agent.py reads
+      echo "NEXUS_HUB=$NEXUS_HUB"
+      echo "HUB_URL=$NEXUS_HUB"
+      echo "AGENT_HOST=$TS_IP"
+      echo "AGENT_PORT=$NEXUS_PORT"
+      echo "AGENT_PUBLIC_URL=http://$TS_IP:$NEXUS_PORT"
+      echo "AGENT_DATA_DIR=$NEXUS_DATA_DIR"
+    fi
+    # keep anything the owner added (NEXUS_ALLOWED_USERS, AGENT_NAME, ...)
     if [ -f "$ENV_FILE" ]; then
-      grep -vE '^(# Nexus settings|# Change them here|NEXUS_(HOST|PORT|DATA_DIR|DIR|SERVICE|REPO|BRANCH|BIN_DIR)=)' "$ENV_FILE" || true
+      grep -vE '^(# Nexus settings|# Change them here|NEXUS_(HOST|PORT|DATA_DIR|DIR|SERVICE|REPO|BRANCH|BIN_DIR|ROLE|HUB)=|(HUB_URL|AGENT_HOST|AGENT_PORT|AGENT_PUBLIC_URL|AGENT_DATA_DIR)=)' "$ENV_FILE" || true
     fi
   } > "$tmp"
   mv "$tmp" "$ENV_FILE"
@@ -247,7 +332,7 @@ install_service() {
   cat > "$UNIT_DIR/$NEXUS_SERVICE.service" <<EOF
 # Written by the Nexus installer; running it again replaces this file.
 [Unit]
-Description=Nexus (coding agents in the browser)
+Description=$([ "$ROLE" = agent ] && echo "Nexus agent (this machine in the Nexus at $NEXUS_HUB)" || echo "Nexus (coding agents in the browser)")
 After=network-online.target redis-server.service tailscaled.service
 Wants=network-online.target
 
@@ -255,7 +340,7 @@ Wants=network-online.target
 WorkingDirectory=$NEXUS_DIR
 EnvironmentFile=$ENV_FILE
 Environment=PATH=$(agent_path)
-ExecStart=$NEXUS_DIR/.venv/bin/python main.py
+ExecStart=$NEXUS_DIR/.venv/bin/python $([ "$ROLE" = agent ] && echo nexus-agent/agent.py || echo main.py)
 Restart=always
 RestartSec=5
 # a runaway agent must not take the machine down: past these it is slowed, then stopped
@@ -269,7 +354,10 @@ EOF
   # an older Nexus holds the port; anything else there would answer in its place
   systemctl --user stop "$NEXUS_SERVICE" 2>/dev/null || true
   if (exec 3<>"/dev/tcp/$TS_IP/$NEXUS_PORT") 2>/dev/null; then
-    die "Port $NEXUS_PORT is already used by another program on this machine. Choose another, e.g. NEXUS_PORT=8090, and run the installer again."
+    if curl -s -m 3 "http://$TS_IP:$NEXUS_PORT/api/health" 2>/dev/null | grep -q '"node_id"'; then
+      die "A Nexus agent set up by hand is already running on port $NEXUS_PORT. Stop it and keep it from starting again (for example: sudo systemctl disable --now <its service>), then run this again."
+    fi
+    die "Port $NEXUS_PORT is already used by another program on this machine. Choose another, e.g. NEXUS_PORT=$((NEXUS_PORT + 1)), and run the installer again."
   fi
   systemctl --user enable --quiet "$NEXUS_SERVICE"
   systemctl --user restart "$NEXUS_SERVICE"
@@ -291,6 +379,7 @@ install_command() {
 }
 
 wait_until_up() {
+  if [ "$ROLE" = agent ]; then wait_until_joined; return; fi
   for _ in $(seq 1 40); do
     # its own app manifest, so another program on the port does not count
     if curl -sf "http://$TS_IP:$NEXUS_PORT/manifest.json" 2>/dev/null | grep -q '"Nexus'; then
@@ -302,11 +391,48 @@ wait_until_up() {
   die "Nexus did not start. See the log above, or run: nexus logs"
 }
 
+# The agent registers itself with the hub when it starts; see that it is listed there.
+wait_until_joined() {
+  local url="http://$TS_IP:$NEXUS_PORT" up=0
+  for _ in $(seq 1 40); do
+    curl -sf "$url/api/health" 2>/dev/null | grep -q '"node_id"' && { up=1; break; }
+    sleep 0.5
+  done
+  if [ "$up" != 1 ]; then
+    journalctl --user -u "$NEXUS_SERVICE" -n 20 --no-pager 2>/dev/null | indent || true
+    die "The agent did not start. See the log above, or run: nexus logs"
+  fi
+  ok "The agent is running at $url"
+  for _ in $(seq 1 40); do
+    if curl -sf "$NEXUS_HUB/api/nodes" 2>/dev/null | python3 -c '
+import json, sys
+url = sys.argv[1]
+nodes = json.load(sys.stdin).get("nodes", [])
+sys.exit(0 if any(n.get("url", "").rstrip("/") == url and n.get("status") == "online" for n in nodes) else 1)' "$url"; then
+      ok "Joined the Nexus at $NEXUS_HUB"; return 0
+    fi
+    sleep 1
+  done
+  journalctl --user -u "$NEXUS_SERVICE" -n 20 --no-pager 2>/dev/null | indent || true
+  die "The agent runs, but the hub has not listed it. The hub must be able to reach $url (both on Tailscale)."
+}
+
 summary() {
   local tool found=() missing=()
   for tool in claude codex opencode gemini agy; do
     if command -v "$tool" >/dev/null || [ -x "$HOME/.local/bin/$tool" ]; then found+=("$tool"); else missing+=("$tool"); fi
   done
+  if [ "$ROLE" = agent ]; then
+    title "${G}This machine is $([ "$1" = 1 ] && echo "updated in" || echo "now part of") your Nexus.${N}"
+    echo
+    echo "  In Nexus ($NEXUS_HUB), choose ${B}$(hostname)${N} when you open a project."
+    if [ ${#found[@]} -gt 0 ]; then echo "  Agents found here: ${found[*]}"
+    else echo "  ${Y}No agent CLI found here.${N} Install one (claude, codex, opencode, gemini, agy), then: nexus restart"; fi
+    echo
+    echo "  Manage it with: nexus status | logs | update | doctor | uninstall"
+    echo
+    return 0
+  fi
   title "${G}Nexus is $([ "$1" = 1 ] && echo updated || echo installed).${N}"
   echo
   echo "  Open it on any of your devices signed in to Tailscale:"
