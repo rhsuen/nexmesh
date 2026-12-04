@@ -2067,16 +2067,22 @@ async function streamTask(taskId, bubble, localId) {
         if (!line.startsWith("data: ")) continue;
         let ev;
         try { ev = JSON.parse(line.slice(6)); } catch { continue; }
+        resumeTries = 0;
         handleEvent(ev);
       }
     }
   } catch(e) {
-    // Do not show network drops; the reconnect logic handles them
+    // A dropped connection is not shown; it is retried below
   }
 
-  finalize();
+  // The stream ended but the task did not: the connection dropped (the phone slept, the network
+  // was not back yet). Try again with growing pauses; the hub replays everything from the start.
+  const willResume = !taskDone && !ss.userStopped && myStreamId === ss.streamId && !pageHiding
+    && !!(sessions.find(x => x.id === localId) || {}).activeTaskId;
+  finalize(willResume);
+  if (willResume) scheduleResume(localId, taskId);
 
-  function finalize() {
+  function finalize(resuming) {
     if (myStreamId !== ss.streamId) return; // stale stream, ignore
     twFlush(); // render final markdown
     // Sync final rawText into the tracked text block
@@ -2089,7 +2095,7 @@ async function streamTask(taskId, bubble, localId) {
     ss.userStopped = false;
     setRunning(localId, false);
     const s = sessions.find(x => x.id === localId);
-    if (currentAssistantMsg.blocks.length > 0 && s) {
+    if (currentAssistantMsg.blocks.length > 0 && s && !resuming) {
       s.messages = s.messages || [];
       s.messages.push(currentAssistantMsg);
     }
@@ -2514,7 +2520,8 @@ async function send() {
     const curSess = getCurrentSession();
     const res = await fetch("/api/chat", {
       method: "POST",
-      keepalive: true,
+      // keepalive requests may not exceed 64 KB; a picture is far larger and would fail to send
+      keepalive: !pictures.length,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         message: msg,
@@ -2679,6 +2686,21 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+// ── Resume after a dropped connection ──
+let resumeTries = 0, resumeTimer = null;
+function scheduleResume(localId, taskId) {
+  clearTimeout(resumeTimer);
+  if (resumeTries >= 12) return;                       // about three minutes, then a reload still works
+  const wait = Math.min(1000 * 2 ** resumeTries, 15000);
+  resumeTries++;
+  resumeTimer = setTimeout(() => {
+    const sess = getCurrentSession();
+    if (document.hidden || !sess || sess.id !== localId || sess.activeTaskId !== taskId) return;
+    reconnectIfNeeded();
+  }, wait);
+}
+window.addEventListener('online', () => { resumeTries = 0; if (!document.hidden) reconnectIfNeeded(); });
+
 // ── Reconnect helper ──
 function reconnectIfNeeded() {
   const sess = getCurrentSession();
@@ -2781,6 +2803,7 @@ document.addEventListener('visibilitychange', () => {
     if (ss.abortCtrl) { ss.abortCtrl.abort(); ss.abortCtrl = null; }
   } else {
     pageHiding = false;
+    resumeTries = 0;
     reconnectIfNeeded();
     setTimeout(restoreEmptyBubbles, 300);
   }
