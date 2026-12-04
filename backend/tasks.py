@@ -71,7 +71,7 @@ async def run_task(
             return
         await push(json.dumps({"type": "done"}))
         await task_set_status(r, task_id, "done")
-        await send_push_notification("Nexus task finished", result_text)
+        await send_push_notification("NexMesh task finished", result_text)
 
 
 async def agent_headers(node: dict) -> dict:

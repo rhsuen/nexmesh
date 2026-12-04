@@ -1,4 +1,4 @@
-/* Nexus — an engineering sheet, tuned for long reading.
+/* NexMesh — an engineering sheet, tuned for long reading.
  *
  * A control surface for agents running on your own machines: thin rules,
  * small radii. Your instructions are the one distinct
@@ -1334,7 +1334,7 @@ pre:has(> .code-copy-btn) { position: relative; }
   #files-selbar #files-seldone-btn { width: 30px; padding: 0; }
 }
 
-/* ── Nexus's own confirm / alert / prompt (dialog.js) ── */
+/* ── NexMesh's own confirm / alert / prompt (dialog.js) ── */
 .nx-dialog-back {
   position: fixed; inset: 0; z-index: 200; background: rgba(4, 12, 24, .5);
   display: flex; align-items: center; justify-content: center; padding: 20px;

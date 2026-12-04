@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Install the ACP adapters and the Node.js 22 they run on.
 #   deploy/install-acp.sh [target-dir]
-# Hub default:   ~/claude-web/acp  (the installer passes its own data folder)
-# Agent default: ~/.config/nexus-agent/acp  (run it with AGENT=1)
+# Hub default:   ~/.local/share/nexmesh/acp  (the installer passes its own data folder)
+# Agent default: ~/.config/nexmesh-agent/acp  (run it with AGENT=1)
 #
 # The adapters need Node.js 22, which the system may not have. npm installs a private copy next to
 # them (the "node" package). When there is no npm at all, the official Node.js 22 build is
 # downloaded first, checked against nodejs.org's SHA-256 list, and used only to run that npm.
 set -euo pipefail
 if [ -n "${1:-}" ]; then TARGET="$1"
-elif [ -n "${AGENT:-}" ]; then TARGET="$HOME/.config/nexus-agent/acp"
-else TARGET="$HOME/claude-web/acp"; fi
+elif [ -n "${AGENT:-}" ]; then TARGET="$HOME/.config/nexmesh-agent/acp"
+else TARGET="$HOME/.local/share/nexmesh/acp"; fi
 ADAPTERS=(@agentclientprotocol/claude-agent-acp @agentclientprotocol/codex-acp)
 
 mkdir -p "$TARGET"

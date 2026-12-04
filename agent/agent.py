@@ -1,4 +1,4 @@
-"""Nexus agent: lets a hub use this machine.
+"""NexMesh agent: lets a hub use this machine.
 
 It answers the same machine API as the hub itself (backend/machine.py: files, git, stored chats,
 signing in to the coding tools) and runs chat turns and terminals here. Every request needs the
@@ -12,28 +12,28 @@ Settings (environment):
     AGENT_NAME         name shown in the hub (default: host name)
     AGENT_PORT         port to listen on (default: 8001)
     AGENT_TOKEN        token the hub must send (default: made up once and kept)
-    AGENT_DATA_DIR     the agent's own files (default: ~/.config/nexus-agent)
+    AGENT_DATA_DIR     the agent's own files (default: ~/.config/nexmesh-agent)
     DEFAULT_WORKDIR, CLAUDE_BIN, CODEX_BIN, OPENCODE_BIN, GEMINI_BIN, AGY_BIN
-                       the same as the hub's NEXUS_* settings (backend/config.py)
+                       the same as the hub's NEXMESH_* settings (backend/config.py)
 """
 import os
 import sys
 
-# The agent's own setting names, kept for existing installs, are the hub's NEXUS_* ones here.
+# The agent's own setting names, kept for existing installs, are the hub's NEXMESH_* ones here.
 # This has to happen before backend.config is imported, since it reads them once.
 _SETTINGS = {
-    "AGENT_DATA_DIR": "NEXUS_DATA_DIR",
-    "DEFAULT_WORKDIR": "NEXUS_WORKDIR",
-    "CLAUDE_BIN": "NEXUS_CLAUDE_BIN",
-    "CODEX_BIN": "NEXUS_CODEX_BIN",
-    "OPENCODE_BIN": "NEXUS_OPENCODE_BIN",
-    "GEMINI_BIN": "NEXUS_GEMINI_BIN",
-    "AGY_BIN": "NEXUS_AGY_BIN",
+    "AGENT_DATA_DIR": "NEXMESH_DATA_DIR",
+    "DEFAULT_WORKDIR": "NEXMESH_WORKDIR",
+    "CLAUDE_BIN": "NEXMESH_CLAUDE_BIN",
+    "CODEX_BIN": "NEXMESH_CODEX_BIN",
+    "OPENCODE_BIN": "NEXMESH_OPENCODE_BIN",
+    "GEMINI_BIN": "NEXMESH_GEMINI_BIN",
+    "AGY_BIN": "NEXMESH_AGY_BIN",
 }
 for _old, _new in _SETTINGS.items():
     if os.environ.get(_old):
         os.environ[_new] = os.environ[_old]
-os.environ.setdefault("NEXUS_DATA_DIR", os.path.join(os.path.expanduser("~"), ".config", "nexus-agent"))
+os.environ.setdefault("NEXMESH_DATA_DIR", os.path.join(os.path.expanduser("~"), ".config", "nexmesh-agent"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import asyncio  # noqa: E402

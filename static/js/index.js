@@ -1,4 +1,4 @@
-const NEXUS_HOME = (window.NEXUS_CONFIG && window.NEXUS_CONFIG.defaultWorkdir) || '~';
+const NEXMESH_HOME = (window.NEXMESH_CONFIG && window.NEXMESH_CONFIG.defaultWorkdir) || '~';
 const EMPTY_HTML = `
   <div class="empty-state">
     <div class="empty-title"><img class="empty-logo" src="/static/icons/icon-192.png" width="32" height="32" alt=""><span>Have a good day.</span></div>
@@ -99,7 +99,7 @@ const sendBtn       = document.getElementById("send-btn");
 const statusEl      = document.getElementById("status");
 const workdirEl     = document.getElementById("workdir");
 const contextSummaryEl = document.getElementById("context-summary");
-const NEXUS_HOST_NAME = (window.NEXUS_CONFIG && window.NEXUS_CONFIG.hostname) || 'Local';
+const NEXMESH_HOST_NAME = (window.NEXMESH_CONFIG && window.NEXMESH_CONFIG.hostname) || 'Local';
 
 let sessions = [];
 let currentLocalId = null;
@@ -240,7 +240,7 @@ function normalizeSession(sess) {
     sessionSourceLabel: sess.sessionSourceLabel || providerLabel(sess.sessionSource || 'claude'),
     provider: sess.provider || sess.sessionSource || 'claude',
     providerLabel: sess.providerLabel || providerLabel(sess.provider || sess.sessionSource || 'claude'),
-    workdir: sess.workdir || NEXUS_HOME,
+    workdir: sess.workdir || NEXMESH_HOME,
     nodeId: sess.nodeId || 'local',
     nodeName: sess.nodeName || (sess.nodeId && sess.nodeId !== 'local' ? sess.nodeId : 'Local'),
     messages: Array.isArray(sess.messages) ? sess.messages : [],
@@ -258,7 +258,7 @@ async function persistImportedSessions() {
       provider: sessionProvider(s),
       providerLabel: s.providerLabel || providerLabel(sessionProvider(s)),
       title: s.title || 'Imported',
-      workdir: s.workdir || NEXUS_HOME,
+      workdir: s.workdir || NEXMESH_HOME,
       nodeId: s.nodeId || 'local',
       nodeName: s.nodeName || ((s.nodeId && s.nodeId !== 'local') ? s.nodeId : 'Local'),
       createdAt: s.createdAt || new Date().toISOString(),
@@ -318,7 +318,7 @@ async function loadPersistedImportedSessions() {
     if (next) {
       currentLocalId = next.id;
       sessionId = resumableSessionId(next);
-      workdirEl.value = next.workdir || NEXUS_HOME;
+      workdirEl.value = next.workdir || NEXMESH_HOME;
       // a chat known only by reference is read from the server next: say so, don't greet
       if (next.claudeSessionId && !next.activeTaskId && !(next.messages && next.messages.length)) messagesEl.innerHTML = LOADING_HTML;
       else renderMessages(next.messages);
@@ -394,7 +394,7 @@ function shortTitle(text, fallback = 'New chat') {
   return text.length > 28 ? text.slice(0, 28) + '…' : text;
 }
 function pathLabel(path) {
-  const short = (path || NEXUS_HOME).replace(NEXUS_HOME, '~');
+  const short = (path || NEXMESH_HOME).replace(NEXMESH_HOME, '~');
   if (short === '') return '~';
   const parts = short.split('/').filter(Boolean);
   if (!parts.length) return '~';
@@ -404,9 +404,9 @@ function updateContextUI() {
   const sess = getCurrentSession();
   const title = sess ? shortTitle(sess.title) : 'New chat';
   const engineLabel = sess ? (sess.providerLabel || providerLabel(sessionProvider(sess))) : 'Claude';
-  const workdir = sess ? (sess.workdir || NEXUS_HOME) : NEXUS_HOME;
+  const workdir = sess ? (sess.workdir || NEXMESH_HOME) : NEXMESH_HOME;
   const nodeId = sess ? (sess.nodeId || 'local') : 'local';
-  const nodeLabel = nodeId === 'local' ? NEXUS_HOST_NAME : ((sess && sess.nodeName) || nodeId);
+  const nodeLabel = nodeId === 'local' ? NEXMESH_HOST_NAME : ((sess && sess.nodeName) || nodeId);
   const part = (cls, text) => {
     const el = document.createElement('span');
     el.className = cls;
@@ -426,9 +426,9 @@ function updateContextUI() {
 // The top bar says which chat this is and where it runs (phones show the title only).
 function updateHeaderTitle() {
   const sess = getCurrentSession();
-  const workdir = sess ? (sess.workdir || NEXUS_HOME) : NEXUS_HOME;
+  const workdir = sess ? (sess.workdir || NEXMESH_HOME) : NEXMESH_HOME;
   const nodeId = sess ? (sess.nodeId || 'local') : 'local';
-  const nodeLabel = nodeId === 'local' ? NEXUS_HOST_NAME : ((sess && sess.nodeName) || nodeId);
+  const nodeLabel = nodeId === 'local' ? NEXMESH_HOST_NAME : ((sess && sess.nodeName) || nodeId);
   const h1 = document.querySelector('#header-copy h1');
   const started = sess && ((sess.messages && sess.messages.length) || sess.claudeSessionId);
   if (h1) {
@@ -470,7 +470,7 @@ async function loadStoredSessions(force) {
   if (!force && Date.now() - sb.storedAt < 15000) return;
   const out = [];
   const add = (list, node) => (list || []).forEach(x => out.push({ ...x, nodeId: node.id, nodeName: node.name }));
-  const jobs = [fetch('/api/sessions').then(r => r.json()).then(d => add(d.sessions, { id: 'local', name: NEXUS_HOST_NAME })).catch(() => {})];
+  const jobs = [fetch('/api/sessions').then(r => r.json()).then(d => add(d.sessions, { id: 'local', name: NEXMESH_HOST_NAME })).catch(() => {})];
   try {
     const res = await fetch('/api/nodes');
     if (res.ok) {
@@ -500,11 +500,11 @@ function collectProjects() {
   const map = new Map();
   const get = (nodeId, nodeName, cwd) => {
     const key = projectKey(nodeId, cwd);
-    if (!map.has(key)) map.set(key, { key, nodeId: nodeId || 'local', nodeName: nodeName || (nodeId === 'local' || !nodeId ? NEXUS_HOST_NAME : nodeId), cwd: cwd || '', chats: [], stored: [], latest: 0 });
+    if (!map.has(key)) map.set(key, { key, nodeId: nodeId || 'local', nodeName: nodeName || (nodeId === 'local' || !nodeId ? NEXMESH_HOST_NAME : nodeId), cwd: cwd || '', chats: [], stored: [], latest: 0 });
     return map.get(key);
   };
   for (const x of sessions) {
-    const p = get(x.nodeId, x.nodeName, x.workdir || NEXUS_HOME);
+    const p = get(x.nodeId, x.nodeName, x.workdir || NEXMESH_HOME);
     p.chats.push(x); p.latest = Math.max(p.latest, sessionTs(x));
   }
   for (const x of sb.stored) {
@@ -582,7 +582,7 @@ function backToProjects() {
 // Remove a project's chats from this app (the Claude/Codex files on disk are not touched).
 async function removeProjectChats(p) {
   const n = p.chats.length;
-  if (!await nexusConfirm(`Hide "${projectName(p.cwd)}" from this list?\nIts ${n} chat${n === 1 ? '' : 's'} leave the Nexus list only. No files and no chat history are deleted.`, { ok: 'Hide' })) return;
+  if (!await nexusConfirm(`Hide "${projectName(p.cwd)}" from this list?\nIts ${n} chat${n === 1 ? '' : 's'} leave the NexMesh list only. No files and no chat history are deleted.`, { ok: 'Hide' })) return;
   const ids = new Set(p.chats.map(c => c.id));
   const hadImported = p.chats.some(c => c.imported);
   sessions = sessions.filter(c => !ids.has(c.id));
@@ -593,7 +593,7 @@ async function removeProjectChats(p) {
     const next = sessions[0];
     currentLocalId = next.id;
     sessionId = resumableSessionId(next);
-    workdirEl.value = next.workdir || NEXUS_HOME;
+    workdirEl.value = next.workdir || NEXMESH_HOME;
     renderMessages(next.messages || []);
     updateUIForSession(currentLocalId);
     updateContextUI();
@@ -645,7 +645,7 @@ async function renderSidebar(refetch) {
       return;
     }
     const current = getCurrentSession();
-    const curKey = current ? projectKey(current.nodeId, current.workdir || NEXUS_HOME) : '';
+    const curKey = current ? projectKey(current.nodeId, current.workdir || NEXMESH_HOME) : '';
     for (const p of rows.slice(0, sb.shown)) {
       const n = p.chats.filter(c => c.messages && c.messages.length || c.claudeSessionId).length + p.stored.length;
       const row = document.createElement('div');
@@ -851,7 +851,7 @@ function createSessionObj(overrides = {}) {
     provider: "claude",
     providerLabel: "Claude",
     title: "New chat",
-    workdir: NEXUS_HOME,
+    workdir: NEXMESH_HOME,
     nodeId: "local",
     nodeName: "Local",
     createdAt: new Date().toISOString(),
@@ -953,14 +953,14 @@ async function openProjectFlow() {
     const res = await fetch('/api/nodes');
     if (res.ok) nodes = (await res.json()).nodes || [];
   } catch (_) {}
-  let node = { id: 'local', name: NEXUS_HOST_NAME };
+  let node = { id: 'local', name: NEXMESH_HOST_NAME };
   // only this machine so far: the picker offers to add another
   document.getElementById('project-add-machine').hidden = nodes.some(n => n.id !== 'local');
   if (nodes.filter(n => n.id !== 'local').length) {
     try { node = await openNodeModal(nodes); } catch (_) { return; }
   }
   const current = getCurrentSession();
-  const start = current && (current.nodeId || 'local') === node.id ? (current.workdir || NEXUS_HOME) : NEXUS_HOME;
+  const start = current && (current.nodeId || 'local') === node.id ? (current.workdir || NEXMESH_HOME) : NEXMESH_HOME;
   let dir;
   try { dir = await openProjectModal(node, start); } catch (_) { return; }
   if (!dir) return;
@@ -977,7 +977,7 @@ async function newSessionIn(project) {
   if (prevSS.abortCtrl) { prevSS.abortCtrl.abort(); prevSS.abortCtrl = null; }
   saveCurrentMessages();
   const sess = createSessionObj({
-    workdir: project.cwd || NEXUS_HOME,
+    workdir: project.cwd || NEXMESH_HOME,
     nodeId: project.nodeId,
     nodeName: project.nodeName,
     sessionSource: selected.id,
@@ -1007,7 +1007,7 @@ async function switchSession(id) {
   sess.openedAt = Date.now();
   saveSessions(true);
   sessionId = resumableSessionId(sess);
-  workdirEl.value = sess.workdir || NEXUS_HOME;
+  workdirEl.value = sess.workdir || NEXMESH_HOME;
   renderSessionList();
   closeSidebar();
   updateUIForSession(currentLocalId);
@@ -2562,7 +2562,7 @@ if (sessions.length === 0) {
   const mostRecent = [...sessions].sort((a, b) => getTs2(b) - getTs2(a))[0];
   currentLocalId = mostRecent.id;
   sessionId = resumableSessionId(mostRecent);
-  workdirEl.value = mostRecent.workdir || NEXUS_HOME;
+  workdirEl.value = mostRecent.workdir || NEXMESH_HOME;
   // Show loading state if we have server history to fetch; bootstrapSessions will render it.
   if (mostRecent.claudeSessionId && !mostRecent.activeTaskId) {
     messagesEl.innerHTML = LOADING_HTML;
@@ -2923,7 +2923,7 @@ function terminalTheme() {
   return terminalIsDay() ? { ...base, ...TERM_DAY } : { ...base, ...TERM_NIGHT, black: base.background };
 }
 const terminalContrast = () => (terminalIsDay() ? 4.5 : 1);
-window.addEventListener('nexus-theme', () => {
+window.addEventListener('nexmesh-theme', () => {
   if (typeof term === 'undefined' || !term) return;
   term.options.theme = terminalTheme();
   term.options.minimumContrastRatio = terminalContrast();
@@ -2933,7 +2933,7 @@ window.addEventListener('nexus-theme', () => {
 function currentChatPlace() {
   const sess = getCurrentSession();
   const id = (sess && sess.nodeId) || 'local';
-  return { node: { id, name: (sess && sess.nodeName) || (id === 'local' ? 'Local' : id) }, cwd: (sess && sess.workdir) || NEXUS_HOME };
+  return { node: { id, name: (sess && sess.nodeName) || (id === 'local' ? 'Local' : id) }, cwd: (sess && sess.workdir) || NEXMESH_HOME };
 }
 // The shell lives on between visits, so it is moved only when the chat's folder differs from the
 // one it was last sent to: a cd you typed yourself in the same project is left alone. The server
@@ -3254,7 +3254,7 @@ function openProviderModal(currentProvider, nodeId) {
 }
 
 // ── File browser panel ──
-let fbCurPath = NEXUS_HOME;
+let fbCurPath = NEXMESH_HOME;
 let fbNodeId = 'local';
 let fbViewingFile = false;
 
@@ -3674,7 +3674,7 @@ function openFileBrowser(nodeId, startPath) {
   fbViewingFile = false;
   document.getElementById('files-panel').classList.add('open');
   document.getElementById('files-panel').classList.remove('viewing');
-  fbLoadDir(startPath || NEXUS_HOME);
+  fbLoadDir(startPath || NEXMESH_HOME);
 }
 
 function closeFilesBrowser() {
@@ -3713,7 +3713,7 @@ function setSideCollapsed(on) {
   document.body.classList.toggle('side-collapsed', on);
   const brand = document.getElementById('sidebar-brand');
   brand.title = on ? 'Expand side bar (Ctrl+B)' : '';
-  brand.setAttribute('aria-label', on ? 'Expand side bar' : 'Nexus');
+  brand.setAttribute('aria-label', on ? 'Expand side bar' : 'NexMesh');
   document.getElementById('side-toggle').setAttribute('aria-pressed', String(!on));
   try { localStorage.setItem('nexus_side_collapsed', on ? '1' : ''); } catch (_) {}
 }
@@ -3733,7 +3733,7 @@ function openSidebarDesktop() {
   if (!started) { openSidebar(); return; }
   const nodeId = cur.nodeId || 'local';
   document.getElementById('sidebar').classList.add('open');
-  enterProject({ nodeId, nodeName: cur.nodeName || (nodeId === 'local' ? NEXUS_HOST_NAME : nodeId), cwd: cur.workdir || NEXUS_HOME });
+  enterProject({ nodeId, nodeName: cur.nodeName || (nodeId === 'local' ? NEXMESH_HOST_NAME : nodeId), cwd: cur.workdir || NEXMESH_HOME });
 }
 if (DESKTOP_MQ.matches) openSidebarDesktop();
 DESKTOP_MQ.addEventListener('change', (e) => { if (e.matches) openSidebarDesktop(); else closeSidebar(); });
@@ -3745,7 +3745,7 @@ document.getElementById("new-btn").addEventListener("click", openSidebar);
 document.getElementById("files-btn").addEventListener("click", () => {
   const sess = sessions.find(s => s.id === currentLocalId);
   const nodeId = sess ? (sess.nodeId || 'local') : 'local';
-  const startPath = (sess && sess.workdir) ? sess.workdir : NEXUS_HOME;
+  const startPath = (sess && sess.workdir) ? sess.workdir : NEXMESH_HOME;
   openFileBrowser(nodeId, startPath);
 });
 document.getElementById("terminal-btn").addEventListener("click", () => {

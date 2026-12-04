@@ -1,4 +1,4 @@
-"""Both the hub (main.py) and the remote agent (nexus-agent/agent.py) must offer the same
+"""Both the hub (main.py) and the remote agent (agent/agent.py) must offer the same
 machine API: files, git, sessions, sign-in and the terminal. The `machine` fixture runs a test
 against each of them.
 
@@ -15,21 +15,21 @@ import tempfile
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HOME = os.path.realpath(tempfile.mkdtemp(prefix="nexus-test-home-"))
+HOME = os.path.realpath(tempfile.mkdtemp(prefix="nexmesh-test-home-"))
 TOKEN = "test-agent-token"
 
 os.environ.update({
     "HOME": HOME,
-    "NEXUS_HOME": HOME,
-    "NEXUS_WORKDIR": HOME,
-    "NEXUS_DATA_DIR": os.path.join(HOME, ".nexus-hub"),
-    "AGENT_DATA_DIR": os.path.join(HOME, ".nexus-agent"),
+    "NEXMESH_HOME": HOME,
+    "NEXMESH_WORKDIR": HOME,
+    "NEXMESH_DATA_DIR": os.path.join(HOME, ".nexmesh-hub"),
+    "AGENT_DATA_DIR": os.path.join(HOME, ".nexmesh-agent"),
     "AGENT_TOKEN": TOKEN,
-    "NEXUS_USE_ACP": "0",            # no coding tools: the tests never start one
+    "NEXMESH_USE_ACP": "0",            # no coding tools: the tests never start one
     "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
     "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com",
     "SHELL": "/bin/bash",
-    "NEXUS_REDIS_URL": "redis://localhost:6379/15",   # an empty database, never the live one
+    "NEXMESH_REDIS_URL": "redis://localhost:6379/15",   # an empty database, never the live one
 })
 for name in ("HUB_URL", "AGENT_PUBLIC_URL"):
     os.environ.pop(name, None)
@@ -40,7 +40,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 
 def _load_agent():
-    path = os.path.join(ROOT, "nexus-agent", "agent.py")
+    path = os.path.join(ROOT, "agent", "agent.py")
     sys.path.insert(0, os.path.dirname(path))
     spec = importlib.util.spec_from_file_location("nexus_agent_app", path)
     module = importlib.util.module_from_spec(spec)

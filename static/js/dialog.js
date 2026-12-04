@@ -1,4 +1,4 @@
-// Nexus's own confirm / alert / prompt. The browser's boxes look foreign next to the rest of the
+// NexMesh's own confirm / alert / prompt. The browser's boxes look foreign next to the rest of the
 // page (and on a phone they name the server's address in their title), so every question the page
 // asks goes through here. Each returns a promise:
 //   nexusConfirm(text, { ok, cancel, danger }) -> true / false

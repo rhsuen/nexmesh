@@ -12,7 +12,7 @@
 
   const current = () => {
     const s = getCurrentSession();
-    return { node: (s && s.nodeId) || 'local', path: (s && s.workdir) || NEXUS_HOME };
+    return { node: (s && s.nodeId) || 'local', path: (s && s.workdir) || NEXMESH_HOME };
   };
   const base = (node) => (node === 'local' ? '' : `/api/proxy/${encodeURIComponent(node)}`);
   async function call(method, route, params, body) {

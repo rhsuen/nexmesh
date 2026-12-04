@@ -26,7 +26,7 @@
     root.setAttribute('data-theme-mode', mode);
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', CHROME[mode]);
-    try { window.dispatchEvent(new CustomEvent('nexus-theme', { detail: mode })); } catch (e) {}   // lets the terminal change its colours
+    try { window.dispatchEvent(new CustomEvent('nexmesh-theme', { detail: mode })); } catch (e) {}   // lets the terminal change its colours
     var btn = document.getElementById('theme-btn');
     if (btn) {
       btn.setAttribute('aria-checked', mode === 'dark' ? 'true' : 'false');

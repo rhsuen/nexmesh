@@ -1,7 +1,7 @@
 """What every machine offers, the hub's own and each remote agent's alike: its files, git, the
 coding tools' stored chats, signing in to those tools, and their models and settings.
 
-main.py (the hub) and nexus-agent/agent.py (a remote machine) both mount this router, so a
+main.py (the hub) and agent/agent.py (a remote machine) both mount this router, so a
 machine answers the same way wherever it runs. The hub reaches a remote machine's copy through
 /api/proxy/<node>/...; the agent puts its token check in front of it.
 

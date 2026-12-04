@@ -1,10 +1,12 @@
-# Nexus
+# NexMesh
+
+**隨時隨地開發。每台電腦都是一個節點，各家 agent 集中在一處。**
 
 [English](README.md)
 
 用任何瀏覽器（包括手機）操作你自己機器上的程式開發 agent。
 
-Nexus 是一個跑在 Linux 機器上的小型網頁應用程式。它透過
+NexMesh 是一個跑在 Linux 機器上的小型網頁應用程式。它透過
 [Agent Client Protocol](https://agentclientprotocol.com) 連接你在那台機器上已經在用的 agent CLI
 （Claude Code、Codex、OpenCode、Gemini CLI 和 Antigravity），讓你在同一個地方跟它們對話、看它們在做什麼、
 回答它們的問題，並查看它們改了哪些檔案。其他機器也可以加入，一個頁面就能操作所有機器。
@@ -35,14 +37,14 @@ Nexus 是一個跑在 Linux 機器上的小型網頁應用程式。它透過
 
 - **Hub**（`main.py`、`backend/`）：網頁應用程式本身。一個 Python（FastAPI）程序，用 Redis 存即時的對話事件，
   用 SQLite 存自己的紀錄。
-- **Agent**（`nexus-agent/`）：在另一台機器上跑同一套程式，但沒有網頁。它會向 hub 註冊，hub 再把請求轉給它。
-- **ACP 轉接器**：讓 Nexus 能驅動各家 CLI 的 Node.js 小程式。安裝腳本會把它們和一份私有的 Node.js 22
-  放在 Nexus 的資料夾裡。
+- **Agent**（`agent/`）：在另一台機器上跑同一套程式，但沒有網頁。它會向 hub 註冊，hub 再把請求轉給它。
+- **ACP 轉接器**：讓 NexMesh 能驅動各家 CLI 的 Node.js 小程式。安裝腳本會把它們和一份私有的 Node.js 22
+  放在 NexMesh 的資料夾裡。
 
 ## 需求
 
 - 有 systemd 的 Linux（Ubuntu、Debian 等），x86-64 或 ARM64
-- hub 機器和每一台要打開 Nexus 的裝置，都要有 Tailscale
+- hub 機器和每一台要打開 NexMesh 的裝置，都要有 Tailscale
 - 至少一個 agent CLI：`claude`、`codex`、`opencode`、`gemini` 或 `agy`
 - 約 1.5 GB 磁碟空間：Claude 和 Codex 的轉接器各自附帶一份完整的 CLI
 
@@ -54,47 +56,47 @@ Node.js 22 會自動幫你裝好。在 Debian 和 Ubuntu 上，缺少 Python 3.1
 在 agent 所在的機器上，用你自己的帳號（不要用 root）執行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/rhsuen/nexus/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/rhsuen/nexmesh/main/install.sh | bash
 ```
 
-它會檢查這台機器；缺 Redis、Python venv 或 Tailscale 時，會先問你再用 `sudo` 安裝。程式碼放在 `~/nexus`，
-Nexus 會以 systemd 使用者服務的形式，在這台機器的 Tailscale 位址上執行。最後會印出要打開的網址。
+它會檢查這台機器；缺 Redis、Python venv 或 Tailscale 時，會先問你再用 `sudo` 安裝。程式碼放在 `~/nexmesh`，
+NexMesh 會以 systemd 使用者服務的形式，在這台機器的 Tailscale 位址上執行。最後會印出要打開的網址。
 
-之後用 `nexus` 指令管理：
+之後用 `nexmesh` 指令管理：
 
 | | |
 |---|---|
-| `nexus status` | 是否在執行，以及網址 |
-| `nexus logs -f` | 持續看紀錄 |
-| `nexus update` | 更新到最新版並重啟（再跑一次安裝指令也一樣） |
-| `nexus doctor` | 檢查它需要的所有東西 |
-| `nexus config` | 編輯設定，之後執行 `nexus restart` |
-| `nexus uninstall` | 移除（刪除任何資料前都會先問） |
+| `nexmesh status` | 是否在執行，以及網址 |
+| `nexmesh logs -f` | 持續看紀錄 |
+| `nexmesh update` | 更新到最新版並重啟（再跑一次安裝指令也一樣） |
+| `nexmesh doctor` | 檢查它需要的所有東西 |
+| `nexmesh config` | 編輯設定，之後執行 `nexmesh restart` |
+| `nexmesh uninstall` | 移除（刪除任何資料前都會先問） |
 
 想手動安裝，或要看所有設定，請看 [deploy/README.md](deploy/README.md)。
 
 ### 加入另一台機器
 
-在 Nexus 裡打開選機器的視窗（或選專案的視窗），按 **Add a machine**。它會給你一行指令，
-在另一台電腦上，用 Nexus 在那裡要代表的使用者執行：
+在 NexMesh 裡打開選機器的視窗（或選專案的視窗），按 **Add a machine**。它會給你一行指令，
+在另一台電腦上，用 NexMesh 在那裡要代表的使用者執行：
 
 ```bash
 curl -fsSL http://<hub>:8089/install.sh | bash -s -- --agent --hub http://<hub>:8089
 ```
 
 安裝程式和程式碼都由 hub 提供，所以那台電腦只需要有 systemd 的 Linux 和 Tailscale，
-並用同一個帳號登入（或是 `NEXUS_ALLOWED_USERS` 裡的帳號）。它會裝好 agent、加入 hub，
-頁面會告訴你它已經加入。在那台電腦上，`nexus update` 會更新成 hub 目前的版本，
-`nexus uninstall` 也會把它從 hub 的清單移除。更多說明：[nexus-agent/README.md](nexus-agent/README.md)。
+並用同一個帳號登入（或是 `NEXMESH_ALLOWED_USERS` 裡的帳號）。它會裝好 agent、加入 hub，
+頁面會告訴你它已經加入。在那台電腦上，`nexmesh update` 會更新成 hub 目前的版本，
+`nexmesh uninstall` 也會把它從 hub 的清單移除。更多說明：[agent/README.md](agent/README.md)。
 
 ## 誰能使用
 
-Nexus 沒有密碼。每個請求都會透過 Tailscale（`tailscale whois`）檢查：
+NexMesh 沒有密碼。每個請求都會透過 Tailscale（`tailscale whois`）檢查：
 
-- 預設只有擁有 hub 機器的那個 Tailscale 帳號能進來。要加其他人，用 `NEXUS_ALLOWED_USERS` 設定。
+- 預設只有擁有 hub 機器的那個 Tailscale 帳號能進來。要加其他人，用 `NEXMESH_ALLOWED_USERS` 設定。
   你加進來的人會擁有跟你一樣的權限，包括 shell。
 - 來自 tailnet 外面、Funnel，或有標籤裝置的請求一律拒絕。
-- 你瀏覽器裡開著的其他網頁無法使用它：網址必須是這台機器自己的位址，而且任何會改動東西的請求都必須來自 Nexus 自己的頁面。
+- 你瀏覽器裡開著的其他網頁無法使用它：網址必須是這台機器自己的位址，而且任何會改動東西的請求都必須來自 NexMesh 自己的頁面。
 
 遠端 agent 只接受 hub 的請求，靠的是它第一次啟動時產生的 token。
 
@@ -112,4 +114,4 @@ Nexus 沒有密碼。每個請求都會透過 Tailscale（`tailscale whois`）�
 
 [MIT](LICENSE)。`static/vendor/` 裡的第三方檔案保有各自的授權（[清單](static/vendor/README.md)）。
 
-Nexus 與 Anthropic、OpenAI、Google 或 OpenCode 的開發者沒有任何關係。
+NexMesh 與 Anthropic、OpenAI、Google 或 OpenCode 的開發者沒有任何關係。

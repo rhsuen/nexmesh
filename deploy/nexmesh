@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# nexus: manage the Nexus installed by install.sh.
+# nexus: manage the NexMesh installed by install.sh.
 set -euo pipefail
 
-CONFIG_DIR="${NEXUS_CONFIG_DIR:-$HOME/.config/nexus}"
-ENV_FILE="$CONFIG_DIR/nexus.env"
+CONFIG_DIR="${NEXMESH_CONFIG_DIR:-$HOME/.config/nexmesh}"
+ENV_FILE="$CONFIG_DIR/nexmesh.env"
 
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; N=$'\e[0m'; else B=""; G=""; Y=""; R=""; N=""; fi
 good() { printf '  %s✓%s %s\n' "$G" "$N" "$1"; }
@@ -11,41 +11,41 @@ bad()  { printf '  %s✗%s %s\n' "$R" "$N" "$1"; PROBLEMS=$((PROBLEMS + 1)); }
 note() { printf '  %s-%s %s\n' "$Y" "$N" "$1"; }
 die()  { printf '%sError:%s %s\n' "$R" "$N" "$1" >&2; exit 1; }
 
-[ -f "$ENV_FILE" ] || die "No settings in $ENV_FILE. Install Nexus first: https://github.com/rhsuen/nexus"
+[ -f "$ENV_FILE" ] || die "No settings in $ENV_FILE. Install NexMesh first: https://github.com/rhsuen/nexmesh"
 setting() { grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2-; }
-SERVICE=$(setting NEXUS_SERVICE); SERVICE=${SERVICE:-nexus}
-DIR=$(setting NEXUS_DIR)
-HOST=$(setting NEXUS_HOST)
-PORT=$(setting NEXUS_PORT); PORT=${PORT:-8089}
-DATA=$(setting NEXUS_DATA_DIR)
-BIN_DIR=$(setting NEXUS_BIN_DIR)
-ROLE=$(setting NEXUS_ROLE); ROLE=${ROLE:-hub}
-HUB=$(setting NEXUS_HUB)
+SERVICE=$(setting NEXMESH_SERVICE); SERVICE=${SERVICE:-nexmesh}
+DIR=$(setting NEXMESH_DIR)
+HOST=$(setting NEXMESH_HOST)
+PORT=$(setting NEXMESH_PORT); PORT=${PORT:-8089}
+DATA=$(setting NEXMESH_DATA_DIR)
+BIN_DIR=$(setting NEXMESH_BIN_DIR)
+ROLE=$(setting NEXMESH_ROLE); ROLE=${ROLE:-hub}
+HUB=$(setting NEXMESH_HUB)
 
 url() { echo "http://$HOST:$PORT"; }
-# where you open Nexus: this machine, or for an agent the hub it belongs to
+# where you open NexMesh: this machine, or for an agent the hub it belongs to
 open_url() { if [ "$ROLE" = agent ]; then echo "$HUB"; else url; fi; }
 
 usage() {
   cat <<EOF
-${B}nexus${N}: manage Nexus
+${B}nexmesh${N}: manage NexMesh
 
-  nexus status        is it running, and where to open it
-  nexus logs [-f]     the latest log lines (-f: keep following)
-  nexus restart       restart it (after changing $ENV_FILE)
-  nexus start | stop
-  nexus update        get the latest version and restart
-  nexus doctor        check everything Nexus needs
-  nexus url           print its address
-  nexus config        open the settings file in \$EDITOR
-  nexus uninstall     remove the service and this command (asks about the data)
+  nexmesh status        is it running, and where to open it
+  nexmesh logs [-f]     the latest log lines (-f: keep following)
+  nexmesh restart       restart it (after changing $ENV_FILE)
+  nexmesh start | stop
+  nexmesh update        get the latest version and restart
+  nexmesh doctor        check everything NexMesh needs
+  nexmesh url           print its address
+  nexmesh config        open the settings file in \$EDITOR
+  nexmesh uninstall     remove the service and this command (asks about the data)
 EOF
 }
 
 doctor() {
   PROBLEMS=0
-  echo "${B}Nexus${N}"
-  if systemctl --user is-active --quiet "$SERVICE"; then good "Service $SERVICE is running"; else bad "Service $SERVICE is not running (nexus logs)"; fi
+  echo "${B}NexMesh${N}"
+  if systemctl --user is-active --quiet "$SERVICE"; then good "Service $SERVICE is running"; else bad "Service $SERVICE is not running (nexmesh logs)"; fi
   if [ "$ROLE" = agent ]; then
     if curl -sf "$(url)/api/health" 2>/dev/null | grep -q '"node_id"'; then good "Agent answers at $(url)"; else bad "No answer at $(url)"; fi
     local listed
@@ -57,7 +57,7 @@ print(n[0].get("status", "?") if n else "missing")' "$(url)" 2>/dev/null || echo
     case "$listed" in
       online) good "Listed by the hub at $HUB" ;;
       unreachable) bad "Cannot reach the hub at $HUB" ;;
-      missing) bad "The hub at $HUB does not list this machine (nexus restart registers it again)" ;;
+      missing) bad "The hub at $HUB does not list this machine (nexmesh restart registers it again)" ;;
       *) bad "The hub lists this machine as $listed" ;;
     esac
   else
@@ -65,20 +65,20 @@ print(n[0].get("status", "?") if n else "missing")' "$(url)" 2>/dev/null || echo
     if [ "$code" = "200" ]; then good "Answers at $(url)"; else bad "No answer at $(url) (HTTP ${code:-none})"; fi
   fi
   if [ -d "$DIR/.git" ]; then good "Code: $DIR ($(git -C "$DIR" log -1 --format='%h, %cr'))"
-  elif [ -f "$DIR/.nexus-version" ]; then good "Code: $DIR (version $(cat "$DIR/.nexus-version"), from the hub)"
+  elif [ -f "$DIR/.nexmesh-version" ]; then good "Code: $DIR (version $(cat "$DIR/.nexmesh-version"), from the hub)"
   else bad "No code in $DIR"; fi
 
   echo "${B}Needed${N}"
   local ts_ip; ts_ip=$(tailscale ip -4 2>/dev/null | head -1 || true)
   if [ -z "$ts_ip" ]; then bad "Tailscale is not signed in (sudo tailscale up)"
-  elif [ "$ts_ip" != "$HOST" ]; then bad "Tailscale address is $ts_ip but Nexus listens on $HOST: set NEXUS_HOST in $ENV_FILE"
+  elif [ "$ts_ip" != "$HOST" ]; then bad "Tailscale address is $ts_ip but NexMesh listens on $HOST: set NEXMESH_HOST in $ENV_FILE"
   else good "Tailscale: $ts_ip"; fi
   if [ "$ROLE" = agent ]; then :
   elif [ "$(redis-cli -h 127.0.0.1 ping 2>/dev/null)" = "PONG" ]; then good "Redis is running"
   elif command -v redis-cli >/dev/null; then bad "Redis is not answering (sudo systemctl start redis-server)"
   else note "Cannot check Redis (no redis-cli)"; fi
   local node="$DATA/acp/node_modules/node/bin/node"
-  if [ -x "$node" ]; then good "Node.js for the adapters: $("$node" --version)"; else bad "Adapters not installed (nexus update)"; fi
+  if [ -x "$node" ]; then good "Node.js for the adapters: $("$node" --version)"; else bad "Adapters not installed (nexmesh update)"; fi
   [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = "yes" ] \
     && good "Keeps running after you log out" || note "Stops when you log out (sudo loginctl enable-linger $(id -un))"
 
@@ -94,21 +94,21 @@ print(n[0].get("status", "?") if n else "missing")' "$(url)" 2>/dev/null || echo
   if [ "$PROBLEMS" = 0 ]; then echo "${G}Everything looks right.${N}"; else echo "${R}$PROBLEMS problem(s) above.${N}"; return 1; fi
 }
 
-# Only delete a folder that is clearly Nexus's own: never home, /, or something above home.
+# Only delete a folder that is clearly NexMesh's own: never home, /, or something above home.
 safe_to_delete() {
   local real; real=$(realpath -m "$1" 2>/dev/null || echo "$1")
   [ -n "$1" ] && [ "$real" != "/" ] && [ "$real" != "$(realpath "$HOME")" ] && case "$(realpath "$HOME")/" in "$real"/*) false ;; *) true ;; esac
 }
 
 uninstall() {
-  local bin="${BIN_DIR:-$HOME/.local/bin}/nexus" path
-  read -r -p "Remove the Nexus service and the 'nexus' command? [y/N] " a </dev/tty
+  local bin="${BIN_DIR:-$HOME/.local/bin}/nexmesh" path
+  read -r -p "Remove the NexMesh service and the 'nexmesh' command? [y/N] " a </dev/tty
   case "$a" in y|Y|yes) ;; *) echo "Nothing removed."; return ;; esac
   if [ "$ROLE" = agent ]; then
     # take it off the hub's list too
     local id; id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["node_id"])' "$DATA/agent_config.json" 2>/dev/null || true)
     if [ -n "$id" ] && curl -sf -m 10 -X DELETE "$HUB/api/nodes/$id" >/dev/null 2>&1; then
-      echo "Removed from the Nexus at $HUB."
+      echo "Removed from the NexMesh at $HUB."
     else
       echo "Could not remove it from the hub's list; remove it there if it stays."
     fi
@@ -121,40 +121,40 @@ uninstall() {
   case "$a" in
     y|Y|yes)
       for path in "$DIR" "$DATA" "$CONFIG_DIR"; do
-        if safe_to_delete "$path"; then rm -rf "$path"; else echo "Not deleting $path: it is not only Nexus's."; fi
+        if safe_to_delete "$path"; then rm -rf "$path"; else echo "Not deleting $path: it is not only NexMesh's."; fi
       done
       echo "Code, data and settings deleted." ;;
     *) echo "Kept $DIR, $DATA and $CONFIG_DIR." ;;
   esac
   [ -L "$bin" ] && rm -f "$bin"
-  echo "Nexus is uninstalled. Your agents' own chats and sign-ins were not touched."
+  echo "NexMesh is uninstalled. Your agents' own chats and sign-ins were not touched."
 }
 
 case "${1:-}" in
   status)
     systemctl --user --no-pager status "$SERVICE" | head -5 || true
     echo
-    if [ "$ROLE" = agent ]; then echo "This machine is part of the Nexus at $HUB"; else echo "Open: $(url)"; fi ;;
+    if [ "$ROLE" = agent ]; then echo "This machine is part of the NexMesh at $HUB"; else echo "Open: $(url)"; fi ;;
   logs)
     shift; journalctl --user -u "$SERVICE" --no-pager -n 100 "$@" ;;
   start|stop|restart)
-    systemctl --user "$1" "$SERVICE" && echo "Nexus: $1 done." ;;
+    systemctl --user "$1" "$SERVICE" && echo "NexMesh: $1 done." ;;
   update)
     if [ "$ROLE" = agent ]; then
       # the hub's installer and code, so this machine matches the hub
       script=$(curl -fsSL "$HUB/install.sh") || die "Cannot reach the hub at $HUB."
-      exec bash -c "$script" nexus-install --agent --hub "$HUB" --update
+      exec bash -c "$script" nexmesh-install --agent --hub "$HUB" --update
     fi
     [ -d "$DIR/.git" ] || die "No code in $DIR"
     # get the new code first, so the new version's installer does the rest
-    BRANCH=$(setting NEXUS_BRANCH); BRANCH=${BRANCH:-main}
+    BRANCH=$(setting NEXMESH_BRANCH); BRANCH=${BRANCH:-main}
     git -C "$DIR" fetch --quiet origin "$BRANCH"
     git -C "$DIR" merge --ff-only --quiet FETCH_HEAD \
       || die "$DIR has changes of its own, so it cannot be updated. Commit or remove them first."
     exec bash "$DIR/install.sh" --update ;;
   doctor) doctor ;;
   url) open_url ;;
-  config) "${EDITOR:-nano}" "$ENV_FILE" && echo "Run 'nexus restart' to use the new settings." ;;
+  config) "${EDITOR:-nano}" "$ENV_FILE" && echo "Run 'nexmesh restart' to use the new settings." ;;
   uninstall) uninstall ;;
   ""|-h|--help|help) usage ;;
   *) usage; exit 2 ;;

@@ -1,0 +1,21 @@
+# A NexMesh hub as a systemd user unit, for installing by hand (install.sh writes its own).
+# Copy it to ~/.config/systemd/user/nexmesh.service and change the paths and the address.
+[Unit]
+Description=NexMesh (coding agents in the browser)
+After=network-online.target redis-server.service tailscaled.service
+
+[Service]
+WorkingDirectory=%h/nexmesh
+ExecStart=%h/nexmesh/.venv/bin/python main.py
+Restart=always
+RestartSec=5
+# A runaway turn must not take the machine down: past these the service is slowed, then killed.
+MemoryHigh=60%
+MemoryMax=75%
+Environment=PATH=%h/.local/bin:%h/.opencode/bin:/usr/local/bin:/usr/bin:/bin
+# This machine's Tailscale address: only your tailnet can reach it.
+Environment=NEXMESH_HOST=100.x.y.z
+Environment=NEXMESH_PORT=8089
+
+[Install]
+WantedBy=default.target

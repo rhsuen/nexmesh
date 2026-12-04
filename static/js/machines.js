@@ -40,8 +40,8 @@
     box.appendChild(title);
 
     box.appendChild(el('p', 'add-machine-text',
-      'On the other computer, run this as the user Nexus should work as there. ' +
-      'It installs what it needs and joins this Nexus.'));
+      'On the other computer, run this as the user NexMesh should work as there. ' +
+      'It installs what it needs and joins this NexMesh.'));
 
     const cmdRow = el('div', 'add-machine-cmd');
     const cmd = el('code', '', installLine());
@@ -94,7 +94,7 @@
       if (!fresh) return;
       clearInterval(polling); polling = 0;
       status.className = 'add-machine-status joined';
-      status.textContent = `✓ ${fresh.name} joined this Nexus.`;
+      status.textContent = `✓ ${fresh.name} joined this NexMesh.`;
       const open = el('button', 'nx-dialog-btn primary', `Open a project on ${fresh.name}`);
       open.type = 'button';
       open.addEventListener('click', async () => {
@@ -111,7 +111,7 @@
   window.openAddMachine = openAddMachine;
 
   // the buttons that open it: in the machine chooser, and in the project picker while this
-  // Nexus has only its own machine
+  // NexMesh has only its own machine
   document.addEventListener('click', e => {
     const from = e.target.closest('#node-add-btn, #project-add-machine');
     if (!from) return;

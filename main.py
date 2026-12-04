@@ -72,7 +72,7 @@ from backend.terminal import (
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     users = await auth.allowed_users()
-    print("Nexus: allowed Tailscale users: " + (", ".join(sorted(users)) or "none (Tailscale is off: only this machine can connect)")
+    print("NexMesh: allowed Tailscale users: " + (", ".join(sorted(users)) or "none (Tailscale is off: only this machine can connect)")
           + (f"; tags: {', '.join(sorted(auth.ALLOWED_TAGS))}" if auth.ALLOWED_TAGS else ""), flush=True)
     await init_db()
     await migrate_redis_metadata_to_db()
@@ -108,8 +108,8 @@ processes = {}  # task_id -> asyncio.subprocess.Process
 
 
 MANIFEST = {
-    "name": "Nexus",
-    "short_name": "Nexus",
+    "name": "NexMesh",
+    "short_name": "NexMesh",
     "id": "/",
     "start_url": "/",
     "scope": "/",
@@ -154,7 +154,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
 
 SW_JS = """self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => clients.claim());
-const STATIC_CACHE = 'nexus-static';
+const STATIC_CACHE = 'nexmesh-static';
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
@@ -176,7 +176,7 @@ self.addEventListener('fetch', e => {
   e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
 });
 self.addEventListener('push', e => {
-  let data = {title: 'Nexus', body: 'Task finished'};
+  let data = {title: 'NexMesh', body: 'Task finished'};
   try { data = e.data.json(); } catch {}
   e.waitUntil(self.registration.showNotification(data.title, {
     body: data.body, icon: '/icon.svg', badge: '/icon.svg', tag: 'task', renotify: true
@@ -246,7 +246,7 @@ async function watchTask(taskId) {
             const visible = list.some(c => c.visibilityState === 'visible');
             if (!visible) {
               const body = (ev.result || 'Task finished').slice(0, 100);
-              await self.registration.showNotification('Nexus task finished', {
+              await self.registration.showNotification('NexMesh task finished', {
                 body, icon: '/icon.svg', badge: '/icon.svg', tag: 'task', renotify: true
               });
               list.forEach(c => c.postMessage({type:'swNotified', taskId}));
@@ -414,12 +414,12 @@ async def install_script():
                     headers={"Cache-Control": "no-store"})
 
 
-@app.get("/install/nexus.tar.gz")
+@app.get("/install/nexmesh.tar.gz")
 async def install_bundle():
     data, version = bundle.bundle()
     return Response(content=data, media_type="application/gzip",
-                    headers={"Cache-Control": "no-store", "X-Nexus-Version": version,
-                             "Content-Disposition": 'attachment; filename="nexus.tar.gz"'})
+                    headers={"Cache-Control": "no-store", "X-NexMesh-Version": version,
+                             "Content-Disposition": 'attachment; filename="nexmesh.tar.gz"'})
 
 
 # ── Push notifications ────────────────────────────────────────────────────────
@@ -523,7 +523,7 @@ async def stream_task(task_id: str):
                                         if block.get("type") == "text":
                                             result_text = block["text"][:100]
                                 if ev.get("type") == "done":
-                                    await send_push_notification("Nexus task finished", result_text)
+                                    await send_push_notification("NexMesh task finished", result_text)
                             except Exception:
                                 pass
             except Exception:

@@ -288,7 +288,7 @@
       els.list.innerHTML = '<div class="copy-note">Loading…</div>';
       const q = path ? '?path=' + encodeURIComponent(path) : '';
       try {
-        const res = await fetch(st.node === 'local' ? '/api/files' + (q || '?path=' + encodeURIComponent(NEXUS_HOME)) : `${nodeBase(st.node)}/api/files${q}`);
+        const res = await fetch(st.node === 'local' ? '/api/files' + (q || '?path=' + encodeURIComponent(NEXMESH_HOME)) : `${nodeBase(st.node)}/api/files${q}`);
         const data = await res.json();
         st.path = data.path || path;
         if (typeof setPathText === 'function') setPathText(els.path, st.path); else els.path.textContent = st.path;

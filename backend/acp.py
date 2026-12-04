@@ -25,7 +25,7 @@ from backend.config import (
 
 
 # Off by default: Claude makes one extra model request per turn to predict what you will send next.
-SUGGESTIONS = os.environ.get("NEXUS_ACP_SUGGESTIONS") == "1"
+SUGGESTIONS = os.environ.get("NEXMESH_ACP_SUGGESTIONS") == "1"
 
 
 
@@ -658,17 +658,17 @@ async def _ask_form(task_id: str, ask: bool, push, params: dict) -> dict:
 
 # A small MCP server that lives in this process and is offered to the agent over the ACP channel
 # itself (MCP-over-ACP), so it needs no process or port of its own.
-NEXUS_MCP_ID = "nexus"
-_NEXUS_TOOLS = [
-    {"name": "notify_user", "description": "Show the user a short notice in the Nexus chat, for example when a long task is done.",
+NEXMESH_MCP_ID = "nexmesh"
+_NEXMESH_TOOLS = [
+    {"name": "notify_user", "description": "Show the user a short notice in the NexMesh chat, for example when a long task is done.",
      "inputSchema": {"type": "object", "properties": {"title": {"type": "string"}, "details": {"type": "string"}},
                      "required": ["title"]}},
-    {"name": "chat_info", "description": "Which machine, folder and tool this Nexus chat runs in.",
+    {"name": "chat_info", "description": "Which machine, folder and tool this NexMesh chat runs in.",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
 
 
-_MCP_INFO = {"io.modelcontextprotocol/serverInfo": {"name": "nexus", "version": "1"}}
+_MCP_INFO = {"io.modelcontextprotocol/serverInfo": {"name": "nexmesh", "version": "1"}}
 
 
 def _mcp_done(result: dict) -> dict:
@@ -684,11 +684,11 @@ async def nexus_mcp(params: dict, push, scope: dict, cwd: str) -> dict:
                           "ttlMs": 0, "cacheScope": "private"})
     if method == "initialize":   # the older, stateful form
         return {"result": {"protocolVersion": args.get("protocolVersion") or "2025-03-26",
-                           "capabilities": {"tools": {}}, "serverInfo": {"name": "nexus", "version": "1"}}}
+                           "capabilities": {"tools": {}}, "serverInfo": {"name": "nexmesh", "version": "1"}}}
     if method == "ping":
         return {"result": {}}
     if method == "tools/list":
-        return _mcp_done({"tools": _NEXUS_TOOLS, "ttlMs": 0, "cacheScope": "private"})
+        return _mcp_done({"tools": _NEXMESH_TOOLS, "ttlMs": 0, "cacheScope": "private"})
     if method == "tools/call":
         name, given = args.get("name"), args.get("arguments") or {}
         if name == "notify_user":
@@ -868,7 +868,7 @@ def _make_request_handler(task_id: str, ask: bool, push, scope: dict, tools: "Cl
     async def handler(method: str, params: dict) -> dict:
         if method == "elicitation/create":
             return await _ask_form(task_id, ask, push, params)
-        if method == "mcp/message" and tools and params.get("serverId") == NEXUS_MCP_ID:
+        if method == "mcp/message" and tools and params.get("serverId") == NEXMESH_MCP_ID:
             return await nexus_mcp(params, push, scope, tools.cwd)
         if tools and (method.startswith("fs/") or method.startswith("terminal/")):
             return await tools.handle(method, params)
@@ -926,7 +926,7 @@ async def _initialize(conn: "AcpConnection", interactive: bool = False) -> dict:
                         **({"promptSuggestions": {}} if SUGGESTIONS else {})},
             "plan": {}, "subagents": {}, "terminal": True, "auth": {"terminal": True},
             "fs": {"readTextFile": True, "writeTextFile": True}} if interactive else {},
-        "clientInfo": {"name": "nexus", "version": "1"},
+        "clientInfo": {"name": "nexmesh", "version": "1"},
     }, timeout=60)
 
 
@@ -956,7 +956,7 @@ def load_mcp_servers(caps: dict) -> list:
     except (OSError, ValueError):
         entries = {}
     can = (caps.get("mcpCapabilities") or {})
-    built_in = [{"type": "acp", "serverId": NEXUS_MCP_ID, "name": "nexus"}] if can.get("acp") else []
+    built_in = [{"type": "acp", "serverId": NEXMESH_MCP_ID, "name": "nexmesh"}] if can.get("acp") else []
     pairs = lambda d: [{"name": str(k), "value": str(v)} for k, v in (d or {}).items()]
     out = []
     for name, cfg in entries.items():
@@ -1041,7 +1041,7 @@ def clean_images(images) -> list:
     return out
 
 
-MAX_TURNS = max(1, int(os.environ.get("NEXUS_ACP_MAX_TURNS", "4") or 4))
+MAX_TURNS = max(1, int(os.environ.get("NEXMESH_ACP_MAX_TURNS", "4") or 4))
 _TURN_SLOTS = None
 
 
@@ -1217,7 +1217,7 @@ async def fetch_options(provider: str, force: bool = False) -> Optional[dict]:
     conn = AcpConnection(process, ignore_update, refuse)
     try:
         init = await conn.call("initialize", {"protocolVersion": 1, "clientCapabilities": {},
-                                              "clientInfo": {"name": "nexus", "version": "1"}}, timeout=30)
+                                              "clientInfo": {"name": "nexmesh", "version": "1"}}, timeout=30)
         caps = (init.get("agentCapabilities") or {}).get("sessionCapabilities") or {}
         if "options" in caps:   # asks without creating a session at all
             res = await conn.call("session/options", {"cwd": probe_dir}, timeout=45)
@@ -1300,7 +1300,7 @@ async def _short_connection(provider: str, cwd: str, on_update=None):
     conn = AcpConnection(process, on_update or ignore, refuse)
     try:
         init = await conn.call("initialize", {"protocolVersion": 1, "clientCapabilities": {},
-                                              "clientInfo": {"name": "nexus", "version": "1"}}, timeout=30)
+                                              "clientInfo": {"name": "nexmesh", "version": "1"}}, timeout=30)
     except Exception:
         await conn.close()
         return None, None, {}

@@ -5,10 +5,10 @@ __pycache__/
 .env
 .env.*
 !.env.agent.example
-!nexus-agent/.env.example
+!agent/.env.example
 
 push_subscriptions.json
 vapid_private.pem
 
 .claude/settings.local.json
-nexus-agent.tar.gz
+*.tar.gz

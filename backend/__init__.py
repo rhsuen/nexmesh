@@ -1,1 +1,1 @@
-"""Backend support modules for the Nexus web app."""
+"""Backend support modules for the NexMesh web app."""

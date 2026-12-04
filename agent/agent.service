@@ -1,5 +1,5 @@
 [Unit]
-Description=Nexus Agent
+Description=NexMesh Agent
 After=network.target
 
 [Service]

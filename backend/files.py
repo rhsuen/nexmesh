@@ -229,7 +229,7 @@ async def office_preview_impl(path: str):
 
 
 # ── File transfer: stat and streaming upload ──────────────────────────────────
-MAX_UPLOAD = int(os.environ.get("NEXUS_MAX_UPLOAD", str(2 * 1024 ** 3)))
+MAX_UPLOAD = int(os.environ.get("NEXMESH_MAX_UPLOAD", str(2 * 1024 ** 3)))
 
 
 def stat_impl(path: str):

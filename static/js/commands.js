@@ -1,7 +1,7 @@
-// Slash commands handled by Nexus itself, and the "/" menu in the composer.
+// Slash commands handled by NexMesh itself, and the "/" menu in the composer.
 //
 // The CLI runs in print mode (claude -p), where interactive built-ins such as
-// /status or /usage do not work. Nexus answers them from data the CLI already
+// /status or /usage do not work. NexMesh answers them from data the CLI already
 // sends with every task: the init event (model, tools, MCP servers, skills),
 // rate_limit_event (plan usage) and the result event (tokens and cost).
 // Every other "/name" is sent to the CLI unchanged.
@@ -192,15 +192,15 @@
     }
     addCard('/status', c => {
       c.row('Engine', sess ? (sess.providerLabel || providerLabel(sessionProvider(sess))) : '—');
-      c.row('Node', !sess || (sess.nodeId || 'local') === 'local' ? NEXUS_HOST_NAME : (sess.nodeName || sess.nodeId));
-      c.row('Working dir', (sess && sess.workdir) || NEXUS_HOME);
+      c.row('Node', !sess || (sess.nodeId || 'local') === 'local' ? NEXMESH_HOST_NAME : (sess.nodeName || sess.nodeId));
+      c.row('Working dir', (sess && sess.workdir) || NEXMESH_HOME);
       c.row('Chat ID', sessionId ? sessionId : 'Not started');
       const i = cli.init;
       if (!i) { c.note(NO_DATA); return; }
       c.row('Model', i.model || '—');
       c.row('Claude Code', i.version || '—');
       c.row('Login', i.apiKeySource === 'none' ? 'Subscription' : (i.apiKeySource || '—'));
-      c.row('Permission mode', (i.permissionMode || '—') + (i.permissionMode === 'bypassPermissions' ? ' (Nexus skips all confirmations)' : ''));
+      c.row('Permission mode', (i.permissionMode || '—') + (i.permissionMode === 'bypassPermissions' ? ' (NexMesh skips all confirmations)' : ''));
       c.row('Tools', `${i.tools}`);
       c.row('MCP servers', i.mcp.length ? i.mcp.map(m => `${m.name}: ${m.status}`).join('\n') : 'None');
       c.row('Plugins', i.plugins.length ? i.plugins.join(', ') : 'None');
@@ -328,7 +328,7 @@
     const provider = sessionProvider(current);
     const label = current.providerLabel || providerLabel(provider);
     const sess = createSessionObj({
-      workdir: current.workdir || NEXUS_HOME,
+      workdir: current.workdir || NEXMESH_HOME,
       nodeId: current.nodeId || 'local',
       nodeName: current.nodeName,
       sessionSource: provider,
@@ -381,7 +381,7 @@
     const provider = sessionProvider(cur);
     const label = cur.providerLabel || providerLabel(provider);
     const sess = createSessionObj({
-      workdir: cur.workdir || NEXUS_HOME, nodeId: cur.nodeId || 'local', nodeName: cur.nodeName,
+      workdir: cur.workdir || NEXMESH_HOME, nodeId: cur.nodeId || 'local', nodeName: cur.nodeName,
       sessionSource: provider, sessionSourceLabel: label, provider, providerLabel: label,
       model: cur.model || '', opts: { ...(cur.opts || {}) },
     });
@@ -399,7 +399,7 @@
     updateContextUI();
   }
 
-  // Removes this chat from Nexus and, through the agent, the history the tool itself stored.
+  // Removes this chat from NexMesh and, through the agent, the history the tool itself stored.
   async function cmdDelete() {
     const cur = getCurrentSession();
     if (!cur) return;
@@ -544,7 +544,7 @@
     { name: 'clear', desc: 'Start a new chat on the same node', run: cmdClear, quiet: true },
   ];
 
-  /** Runs the command if Nexus handles it. Returns true when the message was consumed. */
+  /** Runs the command if NexMesh handles it. Returns true when the message was consumed. */
   window.tryLocalCommand = function (msg) {
     const m = /^\/([^\s]+)\s*(.*)$/.exec(msg);
     if (!m) return false;

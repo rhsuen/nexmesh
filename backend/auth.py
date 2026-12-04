@@ -1,12 +1,12 @@
 """Who may use the hub: Tailscale decides.
 
 Whoever reaches the hub can open a shell, read and write files and run the signed-in coding tools.
-Nexus keeps no passwords. Instead every request is checked against Tailscale:
+NexMesh keeps no passwords. Instead every request is checked against Tailscale:
 
 * A request from a tailnet address is looked up with tailscaled (`tailscale whois`). It is let in
   when the device belongs to an allowed Tailscale user, or carries an allowed tag. By default the
-  allowed user is whoever owns this machine in Tailscale; set others with NEXUS_ALLOWED_USERS
-  (comma-separated login names) and tags with NEXUS_ALLOWED_TAGS (e.g. tag:nexus).
+  allowed user is whoever owns this machine in Tailscale; set others with NEXMESH_ALLOWED_USERS
+  (comma-separated login names) and tags with NEXMESH_ALLOWED_TAGS (e.g. tag:nexmesh).
 * A request from this machine itself (127.0.0.1 / ::1) is let in: whoever is on the machine has its
   shell already. A local proxy is the exception: when one forwards the request (`tailscale serve`
   adds Tailscale-User-Login; anything else adds X-Forwarded-For), the forwarded user is checked
@@ -17,7 +17,7 @@ Two checks guard against other web pages open in the same browser, which Tailsca
 apart from you:
 
 * the Host header must be an address of this machine (an IP address, a dotless or *.ts.net
-  name, localhost, or NEXUS_ALLOWED_HOSTS), which stops DNS rebinding;
+  name, localhost, or NEXMESH_ALLOWED_HOSTS), which stops DNS rebinding;
 * a request that changes something, and every WebSocket (the terminal), must come from the hub's
   own page (Origin matches Host).
 """
@@ -31,9 +31,9 @@ from typing import Optional
 
 import httpx
 
-log = logging.getLogger("nexus.auth")
+log = logging.getLogger("nexmesh.auth")
 
-SOCKET = os.environ.get("NEXUS_TAILSCALE_SOCKET") or next(
+SOCKET = os.environ.get("NEXMESH_TAILSCALE_SOCKET") or next(
     (p for p in ("/run/tailscale/tailscaled.sock", "/var/run/tailscale/tailscaled.sock") if os.path.exists(p)),
     "/run/tailscale/tailscaled.sock")
 
@@ -42,9 +42,9 @@ def _list(name: str) -> set:
     return {v.strip().lower() for v in (os.environ.get(name) or "").split(",") if v.strip()}
 
 
-EXTRA_USERS = _list("NEXUS_ALLOWED_USERS")
-ALLOWED_TAGS = _list("NEXUS_ALLOWED_TAGS")
-ALLOWED_HOSTS = _list("NEXUS_ALLOWED_HOSTS")
+EXTRA_USERS = _list("NEXMESH_ALLOWED_USERS")
+ALLOWED_TAGS = _list("NEXMESH_ALLOWED_TAGS")
+ALLOWED_HOSTS = _list("NEXMESH_ALLOWED_HOSTS")
 HOSTNAME = socket.gethostname().lower()
 
 _PROXY_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip", "tailscale-user-login")
@@ -151,7 +151,7 @@ async def check(scope) -> Optional[str]:
     """None when the request may go on, otherwise why not (shown to the person)."""
     headers = _headers(scope)
     if not host_ok(headers.get("host", "")):
-        return "Open Nexus by this machine's Tailscale address or name."
+        return "Open NexMesh by this machine's Tailscale address or name."
     changes = scope["type"] == "websocket" or scope.get("method", "GET") not in ("GET", "HEAD", "OPTIONS")
     if changes and not origin_ok(headers):
         return "This request came from another web page."
@@ -172,21 +172,21 @@ async def check(scope) -> Optional[str]:
     who = await whois(ip)
     if who is None:
         if await owner_login() is None and not ALLOWED_TAGS and not EXTRA_USERS:
-            return "Tailscale is not running on the hub, so Nexus cannot tell who you are."
-        return "Nexus can only be used over Tailscale."
+            return "Tailscale is not running on the hub, so NexMesh cannot tell who you are."
+        return "NexMesh can only be used over Tailscale."
     if await _identity_ok(who["login"], who["tags"]):
         return None
     log.warning("refused %s (%s, %s)", ip, who["login"] or ",".join(who["tags"]), who["device"])
-    return f"{who['login'] or 'This tagged device'} is not allowed to use this Nexus."
+    return f"{who['login'] or 'This tagged device'} is not allowed to use this NexMesh."
 
 
 _PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Nexus</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>NexMesh</title>
 <style>body{{font:16px system-ui,sans-serif;background:#f2eee6;color:#2a3240;display:flex;
 align-items:center;justify-content:center;min-height:90vh;margin:0;padding:24px}}
 main{{max-width:420px;text-align:center;line-height:1.6}}h1{{font-size:20px}}
 @media (prefers-color-scheme:dark){{body{{background:#1e2127;color:#dcd9d2}}}}</style></head>
-<body><main><h1>Nexus is not available here</h1><p>{reason}</p></main></body></html>"""
+<body><main><h1>NexMesh is not available here</h1><p>{reason}</p></main></body></html>"""
 
 
 class TailscaleAuthMiddleware:

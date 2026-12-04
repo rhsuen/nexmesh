@@ -2,8 +2,8 @@
 
     curl -fsSL http://<hub>:8089/install.sh | bash -s -- --agent --hub http://<hub>:8089
 
-install.sh is served as it is; /install/nexus.tar.gz is the code an agent runs (backend/,
-nexus-agent/, deploy/ and the installer), from this very checkout. The agent therefore always
+install.sh is served as it is; /install/nexmesh.tar.gz is the code an agent runs (backend/,
+agent/, deploy/ and the installer), from this very checkout. The agent therefore always
 runs the hub's version, and no machine needs access to the repository.
 
 Both are behind the hub's Tailscale check like everything else: only devices of the users the hub
@@ -16,7 +16,7 @@ import tarfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-INCLUDE = ["backend", "nexus-agent", "deploy", "install.sh", "requirements.txt", "LICENSE", "README.md"]
+INCLUDE = ["backend", "agent", "deploy", "install.sh", "requirements.txt", "LICENSE", "README.md"]
 _SKIP_DIRS = {"__pycache__", ".venv", "node_modules", ".pytest_cache"}
 _SKIP_SUFFIX = (".pyc", ".pyo", ".tar.gz")
 
@@ -62,7 +62,7 @@ def bundle() -> tuple[bytes, str]:
             version = digest.hexdigest()[:12]
             # the agent reads this to know which version it runs
             data = version.encode() + b"\n"
-            info = tarfile.TarInfo(".nexus-version")
+            info = tarfile.TarInfo(".nexmesh-version")
             info.size = len(data)
             info.mtime = int(time.time())
             tar.addfile(info, io.BytesIO(data))
