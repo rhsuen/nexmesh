@@ -19,14 +19,9 @@ import time
 import uuid
 from typing import Awaitable, Callable, Optional, Tuple
 
-try:
-    from backend.config import (
-        ACP_ADAPTER, ACP_CODEX_ADAPTER, ACP_NODE, AGY_BIN, CLAUDE_BIN, CODEX_BIN, DATA_DIR, GEMINI_BIN, HOME, OPENCODE_BIN,
-        USE_ACP)
-except ImportError:  # copied next to the standalone agent, which has its own acp_settings.py
-    from acp_settings import (
-        ACP_ADAPTER, ACP_CODEX_ADAPTER, ACP_NODE, AGY_BIN, CLAUDE_BIN, CODEX_BIN, DATA_DIR, GEMINI_BIN, HOME, OPENCODE_BIN,
-        USE_ACP)
+from backend.config import (
+    ACP_ADAPTER, ACP_CODEX_ADAPTER, ACP_NODE, AGY_BIN, CLAUDE_BIN, CODEX_BIN, DATA_DIR, GEMINI_BIN, HOME, OPENCODE_BIN,
+    USE_ACP)
 
 
 # Off by default: Claude makes one extra model request per turn to predict what you will send next.

@@ -1,14 +1,11 @@
 import asyncio
-import shlex
 import json
-import os
 import socket
-import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, Request, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse, Response, JSONResponse
+from fastapi.responses import HTMLResponse, StreamingResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.templating import Jinja2Templates
@@ -16,7 +13,6 @@ from pydantic import BaseModel
 import httpx
 from backend.config import DEFAULT_WORKDIR, HOST, PORT
 from backend.nodes import (
-    LOCAL_NODE,
     RegisterNodeRequest,
     RotateTokenRequest,
     delete_node_impl,
@@ -27,10 +23,8 @@ from backend.nodes import (
     rotate_node_token_impl,
 )
 from backend.storage import (
-    delete_push_subscriptions,
     init_db,
     load_imported_sessions as storage_load_imported_sessions,
-    load_push_subscriptions,
     node_delete as storage_node_delete,
     node_get as storage_node_get,
     node_save as storage_node_save,
@@ -66,24 +60,8 @@ from backend.push import (
 from backend import acp
 from backend import auth
 from backend import transfer
-from backend import gitops
-from backend.files import (
-    MkdirRequest,
-    delete_impl,
-    move_impl,
-    rename_impl,
-    file_content_impl,
-    list_files_impl,
-    list_dirs_impl,
-    raw_file_impl,
-    search_files_impl,
-    stat_impl,
-    upload_impl,
-    office_preview_impl,
-    capabilities as file_capabilities,
-    inside_home,
-    mkdir_impl,
-)
+from backend import machine
+from backend.files import raw_file_impl, upload_impl
 from backend.terminal import (
     local_terminal_ws,
     proxy_terminal_ws,
@@ -107,6 +85,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 # Only allowed Tailscale users (and this machine itself) get in: see backend/auth.py.
 app.add_middleware(auth.TailscaleAuthMiddleware)
+# Files, git, stored chats and the tools' sign-in and settings: the same on every machine.
+app.include_router(machine.router)
 templates = Jinja2Templates(directory="templates")
 class VersionedStatic(StaticFiles):
     """Files linked with ?v=<build> never change under that address: keep them for a year. Others are
@@ -684,100 +664,7 @@ async def proxy(node_id: str, path: str, request: Request):
         )
 
 
-# ── Sessions ──────────────────────────────────────────────────────────────────
-
-@app.get("/api/sessions")
-async def list_sessions():
-    """Stored sessions of every tool this hub reaches through ACP."""
-    try:
-        names = [n for n in acp.AGENTS if acp.available(n)]
-        per_tool = await asyncio.gather(*(acp.list_sessions(n) for n in names), return_exceptions=True)
-        sessions = [s for group in per_tool if isinstance(group, list) for s in group]
-        sessions.sort(key=lambda x: x["modified"], reverse=True)
-        return {"sessions": sessions}
-    except Exception as e:
-        return {"sessions": [], "error": str(e)}
-
-
-_commands_cache: dict = {}
-COMMANDS_TTL = 600  # seconds
-
-
-@app.get("/api/commands")
-async def list_commands(workdir: str = DEFAULT_WORKDIR, provider: str = "claude"):
-    """Slash commands the tool offers in a folder (cached)."""
-    if not acp.available(provider):
-        return Response(status_code=400)
-    real = os.path.realpath(workdir)
-    if not inside_home(real) or not os.path.isdir(real):
-        real = DEFAULT_WORKDIR
-    key = (provider, real)
-    cached = _commands_cache.get(key)
-    if cached and time.time() - cached[0] < COMMANDS_TTL:
-        return cached[1]
-    data = await acp.fetch_commands(provider, real)
-    if data is None:
-        return {"skills": [], "commands": [], "terminalOnly": []}
-    _commands_cache[key] = (time.time(), data)
-    return data
-
-
-@app.get("/api/session/history")
-async def session_history(request: Request, session_id: str, source: str = "claude"):
-    if not acp.available(source):
-        return Response(status_code=400)
-    messages = await acp.load_history(source, session_id)
-    if messages is None:
-        return Response(status_code=404)
-    body = json.dumps({"messages": messages}, ensure_ascii=False).encode("utf-8")
-    headers = {}
-    if len(body) > 4096 and "gzip" in request.headers.get("accept-encoding", ""):
-        import gzip
-        body = await asyncio.to_thread(gzip.compress, body, 5)   # a long chat is megabytes of text
-        headers["Content-Encoding"] = "gzip"
-    return Response(content=body, media_type="application/json", headers=headers)
-
-
-@app.get("/api/session/image")
-async def session_image(session_id: str, n: int, source: str = "claude"):
-    """One picture from a stored chat's tool results (the history lists them as links)."""
-    if not acp.available(source):
-        return Response(status_code=400)
-    data = await acp.history_image(source, session_id, n)
-    if not data:
-        return Response(status_code=404)
-    import base64
-    try:
-        raw = base64.b64decode(data)
-    except Exception:
-        return Response(status_code=404)
-    mime = "image/jpeg" if raw[:3] == b"\xff\xd8\xff" else "image/gif" if raw[:4] == b"GIF8" else "image/webp" if raw[8:12] == b"WEBP" else "image/png"
-    return Response(content=raw, media_type=mime, headers={"Cache-Control": "private, max-age=3600"})
-
-
-class SessionRef(BaseModel):
-    source: str = "claude"
-    session_id: str
-    cwd: str = ""
-
-
-@app.post("/api/session/delete")
-async def session_delete(req: SessionRef):
-    if not acp.available(req.source):
-        return Response(status_code=400)
-    error = await acp.delete_session(req.source, req.session_id)
-    return {"ok": not error, "error": error}
-
-
-@app.post("/api/session/fork")
-async def session_fork(req: SessionRef):
-    if not acp.available(req.source):
-        return Response(status_code=400)
-    real = os.path.realpath(req.cwd or DEFAULT_WORKDIR)
-    if not inside_home(real) or not os.path.isdir(real):
-        real = DEFAULT_WORKDIR
-    return await acp.fork_session(req.source, req.session_id, real)
-
+# ── Chats imported into the sidebar ───────────────────────────────────────────
 
 @app.get("/api/ui/imported-sessions")
 async def get_imported_sessions():
@@ -810,84 +697,7 @@ async def save_imported_sessions(payload: ImportedSessionsPayload):
         return {"ok": False, "error": str(e)}
 
 
-# ── File browser ──────────────────────────────────────────────────────────────
-
-@app.get("/api/files")
-async def list_files(path: str = DEFAULT_WORKDIR):
-    return list_files_impl(path)
-
-
-@app.get("/api/dirs")
-async def list_dirs(q: str = ""):
-    return list_dirs_impl(q)
-
-
-@app.post("/api/mkdir")
-async def mkdir(req: MkdirRequest):
-    result = mkdir_impl(req)
-    if result is None:
-        return Response(status_code=403)
-    return result
-
-
-@app.get("/api/file/content")
-async def file_content(path: str):
-    result = file_content_impl(path)
-    if result is None:
-        return Response(status_code=403)
-    return result
-
-
-@app.get("/api/file/raw")
-async def file_raw(path: str, download: bool = False):
-    resp = raw_file_impl(path, download)
-    if resp is None:
-        return Response(status_code=404)
-    return resp
-
-
-@app.get("/api/files/search")
-async def files_search(root: str, q: str = ""):
-    real = os.path.realpath(root)
-    if not inside_home(real) or not os.path.isdir(real):
-        return Response(status_code=400)
-    return {"files": await asyncio.to_thread(search_files_impl, real, q)}
-
-
-@app.get("/api/file/stat")
-async def file_stat(path: str):
-    info = stat_impl(path)
-    if info is None:
-        return Response(status_code=404)
-    return info
-
-
-@app.put("/api/file/upload")
-async def file_upload(request: Request, dir: str, name: str):
-    status, payload = await upload_impl(request, dir, name)
-    return JSONResponse(payload, status_code=status)
-
-
-class PathRequest(BaseModel):
-    path: str
-    name: str = ""
-    dst_dir: str = ""
-
-
-@app.post("/api/file/delete")
-async def file_delete(req: PathRequest):
-    return await asyncio.to_thread(delete_impl, req.path)
-
-
-@app.post("/api/file/move")
-async def file_move(req: PathRequest):
-    return await asyncio.to_thread(move_impl, req.path, req.dst_dir)
-
-
-@app.post("/api/file/rename")
-async def file_rename(req: PathRequest):
-    return await asyncio.to_thread(rename_impl, req.path, req.name)
-
+# ── Files between machines ────────────────────────────────────────────────────
 
 @app.get("/api/node-file/{node_id}")
 async def node_file(node_id: str, path: str, request: Request, download: bool = False):
@@ -927,136 +737,6 @@ async def transfer_list():
 @app.post("/api/transfer/{job_id}/cancel")
 async def transfer_cancel(job_id: str):
     return {"ok": transfer.cancel_job(job_id)}
-
-
-@app.get("/api/models")
-async def list_models():
-    """Claude's models, for older callers; /api/acp/options?provider= covers every tool."""
-    live = await acp.fetch_options("claude") if acp.available("claude") else None
-    if not live:
-        return Response(content=json.dumps({"error": "Not available through ACP"}),
-                        status_code=404, media_type="application/json")
-    return acp.models_payload("claude", live)
-
-
-@app.get("/api/providers")
-async def list_providers():
-    """Tools this hub can run chats with (all through ACP)."""
-    return [{"id": a.name, "name": a.label, "desc": a.desc, "acp": True,
-             "login": " ".join(shlex.quote(x) for x in a.login), "webLogin": a.web_login}
-            for a in acp.AGENTS.values() if a.available()]
-
-
-class ActionRequest(BaseModel):
-    provider: str = "claude"
-    action: str
-    sessionId: str = ""
-    title: str = ""
-    cwd: str = ""
-    methodId: str = ""
-    providerId: str = ""
-    apiType: str = ""
-    baseUrl: str = ""
-    headers: dict | None = None
-
-
-@app.post("/api/acp/action")
-async def acp_action(req: ActionRequest):
-    if not acp.available(req.provider):
-        return {"error": "not available"}
-    fields = {k: v for k, v in req.model_dump().items() if k not in ("provider", "action") and v not in ("", None)}
-    return await acp.agent_action(req.provider, req.action, fields)
-
-
-@app.get("/api/acp/auth/status")
-async def acp_auth_status(provider: str = "claude"):
-    if not acp.available(provider):
-        return {"state": "unavailable"}
-    return await acp.auth_status(provider)
-
-
-class LoginRequest(BaseModel):
-    provider: str = ""
-    id: str = ""
-    text: str = ""
-
-
-# Signing in from the page: the hub runs the tool's login command and relays its link and code.
-@app.post("/api/acp/login/start")
-async def acp_login_start(req: LoginRequest):
-    return await acp.login_start(req.provider)
-
-
-@app.post("/api/acp/login/input")
-async def acp_login_input(req: LoginRequest):
-    return await acp.login_input(req.id, req.text)
-
-
-@app.get("/api/acp/login/status")
-async def acp_login_status(id: str):
-    return acp.login_status(id)
-
-
-@app.post("/api/acp/login/cancel")
-async def acp_login_cancel(req: LoginRequest):
-    return acp.login_cancel(req.id)
-
-
-@app.get("/api/acp/options")
-async def acp_options(provider: str = "claude"):
-    live = await acp.fetch_options(provider) if acp.available(provider) else None
-    if not live:
-        return Response(content=json.dumps({"error": "Not available through ACP"}),
-                        status_code=404, media_type="application/json")
-    return acp.models_payload(provider, live)
-
-
-@app.get("/api/git/status")
-async def git_status(path: str):
-    return await gitops.status_impl(path)
-
-
-@app.get("/api/git/diff")
-async def git_diff(path: str, file: str):
-    return await gitops.diff_impl(path, file)
-
-
-@app.get("/api/git/branches")
-async def git_branches(path: str):
-    return await gitops.branches_impl(path)
-
-
-@app.post("/api/git/commit")
-async def git_commit(request: Request):
-    b = await request.json()
-    return await gitops.commit_impl(str(b.get("path", "")), str(b.get("message", "")), list(b.get("files", [])))
-
-
-@app.post("/api/git/restore")
-async def git_restore(request: Request):
-    b = await request.json()
-    return await gitops.restore_impl(str(b.get("path", "")), list(b.get("files", [])))
-
-
-@app.post("/api/git/switch")
-async def git_switch(request: Request):
-    b = await request.json()
-    return await gitops.switch_impl(str(b.get("path", "")), str(b.get("branch", "")), bool(b.get("create")))
-
-
-@app.get("/api/file/preview")
-async def file_preview(path: str):
-    """An Office document as a PDF, for the viewer."""
-    pdf, error = await office_preview_impl(path)
-    if pdf is None:
-        return Response(content=json.dumps({"error": error}), status_code=501 if "installed" in (error or "") else 422,
-                        media_type="application/json")
-    return FileResponse(pdf, media_type="application/pdf", headers={"X-Content-Type-Options": "nosniff"})
-
-
-@app.get("/api/file/capabilities")
-async def file_caps():
-    return file_capabilities()
 
 
 # ── Terminal ──────────────────────────────────────────────────────────────────
