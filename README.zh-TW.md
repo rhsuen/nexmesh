@@ -1,5 +1,7 @@
 # NexMesh
 
+[![CI](https://github.com/rhsuen/nexmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/rhsuen/nexmesh/actions/workflows/ci.yml)
+
 **隨時隨地開發。每台電腦都是一個節點，各家 agent 集中在一處。**
 
 [English](README.md)

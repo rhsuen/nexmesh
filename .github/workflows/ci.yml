@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck -S warning install.sh deploy/nexmesh deploy/install-acp.sh agent/install-acp.sh
+      - name: JavaScript syntax
+        run: for f in static/js/*.js; do node --check "$f"; done
+
+  test:
+    # the oldest and newest Ubuntu NexMesh supports, on x86-64 and ARM64
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Redis
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq redis-server
+          redis-cli ping
+      - name: Install
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -q -r requirements.txt -r requirements-dev.txt
+      - name: Test
+        run: .venv/bin/pytest -q
+
+  test-debian:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    steps:
+      - name: System packages
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq git python3 python3-venv redis-server procps ca-certificates
+          redis-server --daemonize yes
+      - uses: actions/checkout@v4
+      - name: Install
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -q -r requirements.txt -r requirements-dev.txt
+      - name: Test
+        run: |
+          # the tests run as root here; Git refuses a checkout owned by another user
+          git config --global --add safe.directory '*'
+          .venv/bin/pytest -q

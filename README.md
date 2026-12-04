@@ -1,5 +1,7 @@
 # NexMesh
 
+[![CI](https://github.com/rhsuen/nexmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/rhsuen/nexmesh/actions/workflows/ci.yml)
+
 **Code from anywhere. Every machine a node. Every agent in one place.**
 
 [繁體中文](README.zh-TW.md)
