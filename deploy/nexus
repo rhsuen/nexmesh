@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# nexus: manage the Nexus installed by install.sh.
+set -euo pipefail
+
+CONFIG_DIR="${NEXUS_CONFIG_DIR:-$HOME/.config/nexus}"
+ENV_FILE="$CONFIG_DIR/nexus.env"
+
+if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; N=$'\e[0m'; else B=""; G=""; Y=""; R=""; N=""; fi
+good() { printf '  %s✓%s %s\n' "$G" "$N" "$1"; }
+bad()  { printf '  %s✗%s %s\n' "$R" "$N" "$1"; PROBLEMS=$((PROBLEMS + 1)); }
+note() { printf '  %s-%s %s\n' "$Y" "$N" "$1"; }
+die()  { printf '%sError:%s %s\n' "$R" "$N" "$1" >&2; exit 1; }
+
+[ -f "$ENV_FILE" ] || die "No settings in $ENV_FILE. Install Nexus first: https://github.com/rhsuen/nexus"
+setting() { grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2-; }
+SERVICE=$(setting NEXUS_SERVICE); SERVICE=${SERVICE:-nexus}
+DIR=$(setting NEXUS_DIR)
+HOST=$(setting NEXUS_HOST)
+PORT=$(setting NEXUS_PORT); PORT=${PORT:-8089}
+DATA=$(setting NEXUS_DATA_DIR)
+BIN_DIR=$(setting NEXUS_BIN_DIR)
+
+url() { echo "http://$HOST:$PORT"; }
+
+usage() {
+  cat <<EOF
+${B}nexus${N}: manage Nexus
+
+  nexus status        is it running, and where to open it
+  nexus logs [-f]     the latest log lines (-f: keep following)
+  nexus restart       restart it (after changing $ENV_FILE)
+  nexus start | stop
+  nexus update        get the latest version and restart
+  nexus doctor        check everything Nexus needs
+  nexus url           print its address
+  nexus config        open the settings file in \$EDITOR
+  nexus uninstall     remove the service and this command (asks about the data)
+EOF
+}
+
+doctor() {
+  PROBLEMS=0
+  echo "${B}Nexus${N}"
+  if systemctl --user is-active --quiet "$SERVICE"; then good "Service $SERVICE is running"; else bad "Service $SERVICE is not running (nexus logs)"; fi
+  local code; code=$(curl -s -o /dev/null -w '%{http_code}' "$(url)/" 2>/dev/null || true)
+  if [ "$code" = "200" ]; then good "Answers at $(url)"; else bad "No answer at $(url) (HTTP ${code:-none})"; fi
+  [ -d "$DIR/.git" ] && good "Code: $DIR ($(git -C "$DIR" log -1 --format='%h, %cr'))" || bad "No code in $DIR"
+
+  echo "${B}Needed${N}"
+  local ts_ip; ts_ip=$(tailscale ip -4 2>/dev/null | head -1 || true)
+  if [ -z "$ts_ip" ]; then bad "Tailscale is not signed in (sudo tailscale up)"
+  elif [ "$ts_ip" != "$HOST" ]; then bad "Tailscale address is $ts_ip but Nexus listens on $HOST: set NEXUS_HOST in $ENV_FILE"
+  else good "Tailscale: $ts_ip"; fi
+  if [ "$(redis-cli -h 127.0.0.1 ping 2>/dev/null)" = "PONG" ]; then good "Redis is running"
+  elif command -v redis-cli >/dev/null; then bad "Redis is not answering (sudo systemctl start redis-server)"
+  else note "Cannot check Redis (no redis-cli)"; fi
+  local node="$DATA/acp/node_modules/node/bin/node"
+  if [ -x "$node" ]; then good "Node.js for the adapters: $("$node" --version)"; else bad "Adapters not installed (nexus update)"; fi
+  [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = "yes" ] \
+    && good "Keeps running after you log out" || note "Stops when you log out (sudo loginctl enable-linger $(id -un))"
+
+  echo "${B}Agents${N}"
+  local tool path found=0
+  for tool in claude codex opencode gemini agy; do
+    path=$(command -v "$tool" 2>/dev/null || { [ -x "$HOME/.local/bin/$tool" ] && echo "$HOME/.local/bin/$tool"; } || true)
+    if [ -n "$path" ]; then good "$tool: $path"; found=1; else note "$tool: not installed"; fi
+  done
+  [ "$found" = 1 ] || bad "No agent CLI installed"
+
+  echo
+  if [ "$PROBLEMS" = 0 ]; then echo "${G}Everything looks right.${N}"; else echo "${R}$PROBLEMS problem(s) above.${N}"; return 1; fi
+}
+
+# Only delete a folder that is clearly Nexus's own: never home, /, or something above home.
+safe_to_delete() {
+  local real; real=$(realpath -m "$1" 2>/dev/null || echo "$1")
+  [ -n "$1" ] && [ "$real" != "/" ] && [ "$real" != "$(realpath "$HOME")" ] && case "$(realpath "$HOME")/" in "$real"/*) false ;; *) true ;; esac
+}
+
+uninstall() {
+  local bin="${BIN_DIR:-$HOME/.local/bin}/nexus" path
+  read -r -p "Remove the Nexus service and the 'nexus' command? [y/N] " a </dev/tty
+  case "$a" in y|Y|yes) ;; *) echo "Nothing removed."; return ;; esac
+  systemctl --user disable --now "$SERVICE" 2>/dev/null || true
+  rm -f "$HOME/.config/systemd/user/$SERVICE.service"
+  systemctl --user daemon-reload
+  echo "Service removed."
+  read -r -p "Also delete the code ($DIR) and the data ($DATA: chat records, adapters)? [y/N] " a </dev/tty
+  case "$a" in
+    y|Y|yes)
+      for path in "$DIR" "$DATA" "$CONFIG_DIR"; do
+        if safe_to_delete "$path"; then rm -rf "$path"; else echo "Not deleting $path: it is not only Nexus's."; fi
+      done
+      echo "Code, data and settings deleted." ;;
+    *) echo "Kept $DIR, $DATA and $CONFIG_DIR." ;;
+  esac
+  [ -L "$bin" ] && rm -f "$bin"
+  echo "Nexus is uninstalled. Your agents' own chats and sign-ins were not touched."
+}
+
+case "${1:-}" in
+  status)
+    systemctl --user --no-pager status "$SERVICE" | head -5 || true
+    echo; echo "Open: $(url)" ;;
+  logs)
+    shift; journalctl --user -u "$SERVICE" --no-pager -n 100 "$@" ;;
+  start|stop|restart)
+    systemctl --user "$1" "$SERVICE" && echo "Nexus: $1 done." ;;
+  update)
+    [ -d "$DIR/.git" ] || die "No code in $DIR"
+    # get the new code first, so the new version's installer does the rest
+    BRANCH=$(setting NEXUS_BRANCH); BRANCH=${BRANCH:-main}
+    git -C "$DIR" fetch --quiet origin "$BRANCH"
+    git -C "$DIR" merge --ff-only --quiet FETCH_HEAD \
+      || die "$DIR has changes of its own, so it cannot be updated. Commit or remove them first."
+    exec bash "$DIR/install.sh" --update ;;
+  doctor) doctor ;;
+  url) url ;;
+  config) "${EDITOR:-nano}" "$ENV_FILE" && echo "Run 'nexus restart' to use the new settings." ;;
+  uninstall) uninstall ;;
+  ""|-h|--help|help) usage ;;
+  *) usage; exit 2 ;;
+esac
