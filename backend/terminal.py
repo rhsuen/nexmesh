@@ -3,14 +3,50 @@ import fcntl as fcntl_lib
 import json
 import os
 import pty
+import shlex
 import struct
 import termios
 import uuid
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+from backend.config import DEFAULT_WORKDIR, HOME
+
 terminal_sessions: dict = {}
 MAX_SCROLLBACK = 64 * 1024
+
+
+def resolve_dir(raw: str):
+    """The folder asked for, if it exists here; otherwise None."""
+    if not raw:
+        return None
+    path = os.path.realpath(os.path.expanduser(raw))
+    return path if os.path.isdir(path) else None
+
+
+def cd_if_idle(sess: dict, path: str) -> str:
+    """Move the shell to path, but only while it sits at its prompt.
+
+    When a program runs in the foreground (vim, a build, ssh) the typed line would go to that
+    program, so nothing is sent. Ctrl-E Ctrl-U first clears a half-typed line (readline keeps it,
+    Ctrl-Y brings it back), and the leading space keeps the cd out of the shell's history.
+    Returns "moved", "here" (already there), "busy" (nothing sent) or "" (no folder).
+    """
+    if not path:
+        return ""
+    process = sess.get("process")
+    try:
+        if not process or os.tcgetpgrp(sess["master_fd"]) != process.pid:
+            return "busy"
+    except OSError:
+        return "busy"
+    try:  # already there: leave it alone (no /proc on macOS, so then just cd)
+        if os.path.realpath(os.readlink(f"/proc/{process.pid}/cwd")) == path:
+            return "here"
+    except OSError:
+        pass
+    os.write(sess["master_fd"], f"\x05\x15 cd -- {shlex.quote(path)}\n".encode())
+    return "moved"
 
 
 async def terminal_reader(session_id: str):
@@ -49,7 +85,7 @@ async def terminal_reader(session_id: str):
     terminal_sessions.pop(session_id, None)
 
 
-async def proxy_terminal_ws(websocket: WebSocket, node_id: str, session_id: str, get_node):
+async def proxy_terminal_ws(websocket: WebSocket, node_id: str, session_id: str, get_node, cwd: str = ""):
     import websockets as _ws
 
     node = await get_node(node_id)
@@ -58,7 +94,9 @@ async def proxy_terminal_ws(websocket: WebSocket, node_id: str, session_id: str,
         return
     token = node.get("token", "")
     base = node["url"].rstrip("/").replace("https://", "wss://").replace("http://", "ws://")
-    url = f"{base}/ws/terminal" + (f"?session_id={session_id}" if session_id else "")
+    from urllib.parse import urlencode
+    query = urlencode({k: v for k, v in (("session_id", session_id), ("cwd", cwd)) if v})
+    url = f"{base}/ws/terminal" + (f"?{query}" if query else "")
     try:
         async with _ws.connect(url, additional_headers={"Authorization": f"Bearer {token}"}) as remote:
             async def to_remote():
@@ -107,8 +145,11 @@ async def proxy_terminal_ws(websocket: WebSocket, node_id: str, session_id: str,
 async def local_terminal_ws(websocket: WebSocket):
     params = dict(websocket.query_params)
     session_id = params.get("session_id", "")
+    # the folder of the chat the terminal was opened from
+    start_dir = resolve_dir(params.get("cwd", ""))
 
     sess = terminal_sessions.get(session_id) if session_id else None
+    cd_result = cd_if_idle(sess, start_dir) if sess else ""
 
     if not sess:
         session_id = str(uuid.uuid4())
@@ -117,13 +158,15 @@ async def local_terminal_ws(websocket: WebSocket):
         env = {
             **os.environ,
             "TERM": "xterm-256color",
-            "HOME": "/home/youruser",
+            "HOME": HOME,
             "SHELL": "/bin/bash",
         }
         process = await asyncio.create_subprocess_exec(
             "/bin/bash", "--login",
             stdin=slave_fd, stdout=slave_fd, stderr=slave_fd,
-            env=env, cwd="/home/youruser",
+            start_new_session=True,  # own session, with the pty as its controlling terminal
+            preexec_fn=lambda: fcntl_lib.ioctl(0, termios.TIOCSCTTY, 0),
+            env=env, cwd=start_dir or DEFAULT_WORKDIR,
         )
         os.close(slave_fd)
         sess = {"master_fd": master_fd, "process": process, "scrollback": b"", "waiters": []}
@@ -131,6 +174,8 @@ async def local_terminal_ws(websocket: WebSocket):
         asyncio.create_task(terminal_reader(session_id))
 
     await websocket.send_text(json.dumps({"type": "session_id", "session_id": session_id}))
+    if cd_result == "busy":  # the page keeps the folder and asks again next time
+        await websocket.send_text(json.dumps({"type": "cd_skipped", "cwd": start_dir}))
 
     if sess["scrollback"]:
         await websocket.send_bytes(sess["scrollback"])
@@ -168,7 +213,11 @@ async def local_terminal_ws(websocket: WebSocket):
                 elif msg.get("text"):
                     try:
                         ev = json.loads(msg["text"])
-                        if ev.get("type") == "resize":
+                        if ev.get("type") == "cd":
+                            target = resolve_dir(str(ev.get("cwd") or ""))
+                            if cd_if_idle(sess, target) == "busy":
+                                await websocket.send_text(json.dumps({"type": "cd_skipped", "cwd": target}))
+                        elif ev.get("type") == "resize":
                             cols = max(1, int(ev.get("cols", 80)))
                             rows = max(1, int(ev.get("rows", 24)))
                             fcntl_lib.ioctl(
