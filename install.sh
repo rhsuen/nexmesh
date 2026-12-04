@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# Install NexMesh on this machine, or update it:
+# Install NexMesh on this machine, or update it. The same line on every computer:
 #
 #   curl -fsSL https://raw.githubusercontent.com/rhsuen/nexmesh/main/install.sh | bash
 #
-# It checks what NexMesh needs (Linux with systemd, Python 3.10+, git, Redis, Tailscale), offers to
-# install what is missing with apt, gets the code, installs the ACP adapters, and runs NexMesh as a
-# systemd user service listening on this machine's Tailscale address. Run it again to update.
-# Afterwards, `nexmesh` manages it: nexmesh status | logs | restart | update | doctor | uninstall.
+# First it makes sure Tailscale is installed and signed in (it decides who may use NexMesh, and
+# carries all traffic). Then it looks for a NexMesh on your tailnet and asks what this machine
+# should be:
+#   - the hub: the web app you open, from any device (the first machine), or
+#   - one more machine of a hub it found: the hub can then run agents and open files there.
+# It checks the rest (Linux with systemd, Python 3.10+, and for a hub git and Redis), offers to
+# install what is missing with apt, and runs NexMesh as a systemd user service on this machine's
+# Tailscale address. Afterwards `nexmesh` manages it: status | logs | restart | update | doctor | uninstall.
 #
-# Or make this machine one more machine of an existing NexMesh (its "Add a machine" button gives
-# the line). The hub hands out this script and its own code, so no repository is needed:
-#
-#   curl -fsSL http://<hub>:8089/install.sh | bash -s -- --agent --hub http://<hub>:8089
+# Options: --hub URL  join that hub without asking (the "Add a machine" button gives this line)
+#          --role hub set this machine up as a hub without asking
+# A machine that joins a hub gets the hub's own code from it, so both always run the same version.
 #
 # Settings (environment), all optional:
 #   NEXMESH_DIR        where the code goes             (default ~/nexmesh)
@@ -34,6 +37,8 @@ main() {
       --agent) role=agent ;;
       --hub) shift; NEXMESH_HUB="${1:-}"; role=agent ;;
       --hub=*) NEXMESH_HUB="${1#--hub=}"; role=agent ;;
+      --role) shift; role="${1:-}" ;;
+      --role=*) role="${1#--role=}" ;;
       *) die "Unknown option: $1" ;;
     esac
     shift
@@ -50,8 +55,16 @@ main() {
   if [ -n "${NEXMESH_ROLE:-}" ] && [ -n "$role" ] && [ "$role" != "$NEXMESH_ROLE" ]; then
     die "This machine already runs NexMesh as its $NEXMESH_ROLE ($ENV_FILE). Run 'nexmesh uninstall' first to change that."
   fi
-  ROLE="${role:-${NEXMESH_ROLE:-hub}}"
+  case "$role" in ""|hub|agent) ;; *) die "--role is hub or agent." ;; esac
+  ROLE="${role:-${NEXMESH_ROLE:-}}"
+
+  title "NexMesh installer"
+  check_system
+  # Tailscale first, whatever this machine becomes: without it nothing else can reach anything
+  check_tailscale
+  [ -n "$ROLE" ] || choose_role
   if [ "$ROLE" = agent ]; then
+    NEXMESH_HUB="${NEXMESH_HUB:-}"
     NEXMESH_HUB="${NEXMESH_HUB%/}"
     [ -n "$NEXMESH_HUB" ] || die "Say which NexMesh this machine joins: --hub http://<hub>:8089"
     NEXMESH_DATA_DIR="${NEXMESH_DATA_DIR:-$HOME/.local/share/nexmesh-agent}"
@@ -68,10 +81,7 @@ main() {
   BIN_DIR="$NEXMESH_BIN_DIR"
   UNIT_DIR="$HOME/.config/systemd/user"
 
-  title "$([ "$ROLE" = agent ] && echo "NexMesh: adding this machine to $NEXMESH_HUB" || echo "NexMesh installer")"
-  check_system
   check_packages
-  check_tailscale
   if [ "$ROLE" = agent ]; then
     check_hub
     get_code_from_hub
@@ -135,6 +145,7 @@ python_ok() { python3 -c 'import sys, ensurepip; sys.exit(0 if sys.version_info 
 
 check_packages() {
   local missing=() apt_ok=0 pyver
+  step "Checking what NexMesh needs"
   command -v apt-get >/dev/null && apt_ok=1
   [ "$ROLE" = agent ] || command -v git >/dev/null || missing+=(git)
   command -v curl >/dev/null || missing+=(curl)
@@ -208,7 +219,7 @@ check_tailscale() {
     fi
     [ -n "$TS_IP" ] || die "Sign in with 'sudo tailscale up', then run this again."
   fi
-  TS_NAME=$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)
+  TS_NAME=$(tailscale status --json 2>/dev/null | grep -m1 -o '"DNSName": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/; s/\.$//' || true)
   ok "Signed in to Tailscale as ${TS_NAME:-this machine} ($TS_IP)"
 }
 
@@ -250,6 +261,81 @@ get_code_from_hub() {
   mv "$new" "$NEXMESH_DIR"
   rm -rf "$NEXMESH_DIR.old"
   ok "Version $(cat "$NEXMESH_DIR/.nexmesh-version" 2>/dev/null || echo "?") in $NEXMESH_DIR"
+}
+
+# ── What this machine becomes ────────────────────────────────────────────────
+
+# NexMesh hubs on the tailnet: "url name refused?" lines. Every online peer is asked for the
+# hub's web app manifest on the default port, all at once, a second or two each.
+find_hubs() {
+  local tmp ip name i=0
+  tmp=$(mktemp -d)
+  while read -r ip name _ _ rest; do
+    [ "$ip" = "$TS_IP" ] && continue
+    case "$rest" in *offline*) continue ;; esac
+    i=$((i + 1))
+    ( code=$(curl -s -m 3 -o "$tmp/body.$i" -w '%{http_code}' "http://$ip:8089/manifest.json" 2>/dev/null || true)
+      if grep -q 'NexMesh' "$tmp/body.$i" 2>/dev/null; then
+        echo "http://$ip:8089 $name $([ "$code" = 403 ] && echo refused || echo ok)" > "$tmp/hub.$i"
+      fi ) &
+  done < <(tailscale status 2>/dev/null | grep -E '^100\.')
+  wait
+  cat "$tmp"/hub.* 2>/dev/null || true
+  rm -rf "$tmp"
+}
+
+# A line typed at the terminal (which still works under `curl ... | bash`).
+read_tty() {   # prompt default
+  local answer
+  printf '  %s?%s %s ' "$Y" "$N" "$1" >/dev/tty
+  read -r answer </dev/tty || answer=""
+  echo "${answer:-$2}"
+}
+
+choose_role() {
+  step "Looking for NexMesh on your tailnet"
+  local hubs=() line url name state n=0 choice
+  while read -r line; do [ -n "$line" ] && hubs+=("$line"); done < <(find_hubs)
+
+  # unattended: never guess which hub to join
+  if [ "${NEXMESH_YES:-}" = "1" ] || ! { : </dev/tty; } 2>/dev/null; then
+    [ ${#hubs[@]} -gt 0 ] && warn "Found ${#hubs[@]} NexMesh hub(s); to join one instead, run this again with --hub <its address>."
+    ROLE=hub; ok "Setting this machine up as a hub"; return 0
+  fi
+
+  if [ ${#hubs[@]} -eq 0 ]; then
+    ok "None found: this looks like your first machine."
+    echo "    1) Set this machine up as your NexMesh hub (open it from any of your devices)"
+    echo "    2) Join a hub at another address"
+    choice=$(read_tty "Choose [1]:" 1)
+    case "$choice" in
+      1) ROLE=hub ;;
+      2) ROLE=agent; NEXMESH_HUB=$(read_tty "Hub address (for example http://100.64.0.1:8089):" "")
+         [ -n "$NEXMESH_HUB" ] || die "No address given." ;;
+      *) die "Nothing chosen." ;;
+    esac
+  else
+    echo "    What should this machine be?"
+    for line in "${hubs[@]}"; do
+      read -r url name state <<<"$line"; n=$((n + 1))
+      echo "    $n) Join the NexMesh on $name ($url)$([ "$state" = refused ] && echo "  ${Y}it does not allow this Tailscale account${N}")"
+    done
+    echo "    $((n + 1))) A new, separate NexMesh hub"
+    echo "    $((n + 2))) Join a hub at another address"
+    choice=$(read_tty "Choose [1]:" 1)
+    if [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "$n" ]; then
+      read -r url name state <<<"${hubs[$((choice - 1))]}"
+      ROLE=agent; NEXMESH_HUB="$url"
+    elif [ "$choice" = "$((n + 1))" ]; then
+      ROLE=hub
+    elif [ "$choice" = "$((n + 2))" ]; then
+      ROLE=agent; NEXMESH_HUB=$(read_tty "Hub address (for example http://100.64.0.1:8089):" "")
+      [ -n "$NEXMESH_HUB" ] || die "No address given."
+    else
+      die "Nothing chosen."
+    fi
+  fi
+  if [ "$ROLE" = hub ]; then ok "This machine will be the hub"; else ok "This machine will join $NEXMESH_HUB"; fi
 }
 
 # ── Install ──────────────────────────────────────────────────────────────────

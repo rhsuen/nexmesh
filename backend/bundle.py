@@ -1,10 +1,11 @@
-"""The hub hands out its own code, so another machine can become one of its agents with one line:
+"""The hub hands out its own code, so a machine that joins it runs the same version:
 
-    curl -fsSL http://<hub>:8089/install.sh | bash -s -- --agent --hub http://<hub>:8089
+    curl -fsSL https://raw.githubusercontent.com/rhsuen/nexmesh/main/install.sh | bash -s -- --hub http://<hub>:8089
 
-install.sh is served as it is; /install/nexmesh.tar.gz is the code an agent runs (backend/,
-agent/, deploy/ and the installer), from this very checkout. The agent therefore always
-runs the hub's version, and no machine needs access to the repository.
+The installer comes from GitHub, so it can set up Tailscale first. /install/nexmesh.tar.gz is the
+code an agent runs (backend/, agent/, deploy/ and the installer), from this very checkout, so the
+agent always runs the hub's version. /install.sh is the hub's copy of the installer, which
+`nexmesh update` on an agent uses for the same reason.
 
 Both are behind the hub's Tailscale check like everything else: only devices of the users the hub
 allows can fetch them.

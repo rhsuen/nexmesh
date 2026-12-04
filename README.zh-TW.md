@@ -53,14 +53,18 @@ Node.js 22 會自動幫你裝好。在 Debian 和 Ubuntu 上，缺少 Python 3.1
 
 ## 安裝
 
-在 agent 所在的機器上，用你自己的帳號（不要用 root）執行：
+在**每一台**要加入 NexMesh 的電腦上（包括第一台），用你自己的帳號（不要用 root）執行同一行：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rhsuen/nexmesh/main/install.sh | bash
 ```
 
-它會檢查這台機器；缺 Redis、Python venv 或 Tailscale 時，會先問你再用 `sudo` 安裝。程式碼放在 `~/nexmesh`，
-NexMesh 會以 systemd 使用者服務的形式，在這台機器的 Tailscale 位址上執行。最後會印出要打開的網址。
+1. **先處理 Tailscale。** 電腦沒有 Tailscale 時，會問你要不要安裝，並引導你登入。
+2. **當 hub 還是加入。** 它會在你的 tailnet 上找 NexMesh。第一台電腦找不到，就會設成 **hub**，
+   也就是你從任何裝置打開的網頁。之後的電腦會找到 hub，並問你要不要**加入**。
+3. **其他的東西。** 用 `sudo` 安裝任何東西前都會先問（Python venv；hub 另外需要 git 和 Redis）。
+   程式碼放在 `~/nexmesh`，NexMesh 會以 systemd 使用者服務的形式，在這台電腦的 Tailscale 位址上執行。
+   hub 會印出要打開的網址；加入的電腦會出現在 hub 上，可以在那台跑 agent、開檔案。
 
 之後用 `nexmesh` 指令管理：
 
@@ -77,17 +81,16 @@ NexMesh 會以 systemd 使用者服務的形式，在這台機器的 Tailscale �
 
 ### 加入另一台機器
 
-在 NexMesh 裡打開選機器的視窗（或選專案的視窗），按 **Add a machine**。它會給你一行指令，
-在另一台電腦上，用 NexMesh 在那裡要代表的使用者執行：
+在那台電腦上執行同一行就好。或是在 NexMesh 裡（選機器或選專案的視窗）按 **Add a machine**，
+它給的那一行已經帶上你的 hub 位址，會直接加入、不用回答問題：
 
 ```bash
-curl -fsSL http://<hub>:8089/install.sh | bash -s -- --agent --hub http://<hub>:8089
+curl -fsSL https://raw.githubusercontent.com/rhsuen/nexmesh/main/install.sh | bash -s -- --hub http://<hub>:8089
 ```
 
-安裝程式和程式碼都由 hub 提供，所以那台電腦只需要有 systemd 的 Linux 和 Tailscale，
-並用同一個帳號登入（或是 `NEXMESH_ALLOWED_USERS` 裡的帳號）。它會裝好 agent、加入 hub，
-頁面會告訴你它已經加入。在那台電腦上，`nexmesh update` 會更新成 hub 目前的版本，
-`nexmesh uninstall` 也會把它從 hub 的清單移除。更多說明：[agent/README.md](agent/README.md)。
+那台電腦的 Tailscale 要用跟 hub 同一個帳號登入（或是 `NEXMESH_ALLOWED_USERS` 裡的帳號）。
+程式碼從 hub 下載，所以兩邊版本一致；加入後頁面會告訴你。在那台電腦上，`nexmesh update`
+會更新成 hub 目前的版本，`nexmesh uninstall` 也會把它從 hub 的清單移除。更多說明：[agent/README.md](agent/README.md)。
 
 ## 誰能使用
 

@@ -61,15 +61,20 @@ Python 3.10+, git and Redis if they are missing; elsewhere it tells you what to 
 
 ## Install
 
-Run this as yourself (not root) on the machine your agents are on:
+Run this as yourself (not root) on **every** computer you want in NexMesh, the first one included:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rhsuen/nexmesh/main/install.sh | bash
 ```
 
-It checks the machine, asks before installing anything with `sudo` (Redis, Python's venv, or
-Tailscale, if missing), puts the code in `~/nexmesh`, and runs NexMesh as a systemd user service on
-this machine's Tailscale address. At the end it prints the address to open.
+1. **Tailscale first.** If the computer has no Tailscale, it offers to install it and sign you in.
+2. **Hub or one more machine.** It looks for a NexMesh on your tailnet. On your first computer it
+   finds none and sets that one up as the **hub**, the web app you open from any device. On the
+   next ones it finds the hub and offers to **join** it.
+3. **The rest.** It asks before installing anything with `sudo` (Python's venv, and for a hub git
+   and Redis), puts the code in `~/nexmesh`, and runs NexMesh as a systemd user service on the
+   computer's Tailscale address. A hub prints the address to open; a joined computer shows up in
+   the hub, ready to run agents and open files there.
 
 Then use the `nexmesh` command:
 
@@ -86,17 +91,17 @@ To install by hand instead, or for every setting, see [deploy/README.md](deploy/
 
 ### Add another machine
 
-In NexMesh, open the machine chooser (or the project picker) and click **Add a machine**. It
-shows one line to run on the other computer, as the user NexMesh should work as there:
+Run the same line on it, or click **Add a machine** in NexMesh (in the machine chooser or the
+project picker) for a line that already names your hub, so it joins without asking:
 
 ```bash
-curl -fsSL http://<hub>:8089/install.sh | bash -s -- --agent --hub http://<hub>:8089
+curl -fsSL https://raw.githubusercontent.com/rhsuen/nexmesh/main/install.sh | bash -s -- --hub http://<hub>:8089
 ```
 
-The hub hands out its own installer and code, so that computer needs only Linux with systemd
-and Tailscale, signed in with the same account (or one in `NEXMESH_ALLOWED_USERS`). It installs
-the agent, joins the hub, and the page tells you when it is there. On that computer, `nexmesh
-update` takes the hub's current version and `nexmesh uninstall` also takes it off the hub's list.
+Sign that computer in to Tailscale with the same account as the hub (or one in
+`NEXMESH_ALLOWED_USERS`). It gets its code from the hub, so both run the same version, and the
+page tells you when it has joined. On that computer, `nexmesh update` takes the hub's current
+version and `nexmesh uninstall` also takes it off the hub's list.
 More: [agent/README.md](agent/README.md).
 
 ## Who can use it

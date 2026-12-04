@@ -1,16 +1,18 @@
 // "Add a machine": the line to run on another computer, and a wait until it shows up.
 //
-// The hub serves its own installer and code (backend/bundle.py), so the line works without the
-// repository; the new machine gets in because it is signed in to Tailscale as an allowed user,
-// installs the agent, and registers itself. Opened from the machine chooser and the project
+// The line is the same installer as for the hub, from GitHub, told which hub to join: it sets up
+// Tailscale first when that computer has none, then gets the hub's own code from the hub
+// (backend/bundle.py), so both run the same version. The new machine gets in because it is
+// signed in to Tailscale as an allowed user, and registers itself. Opened from the machine chooser and the project
 // picker; once the machine is listed, it offers to open a project on it.
 (function () {
   'use strict';
   let polling = 0;
 
+  const INSTALLER = 'https://raw.githubusercontent.com/rhsuen/nexmesh/main/install.sh';
+
   function installLine() {
-    const hub = location.origin;
-    return `curl -fsSL ${hub}/install.sh | bash -s -- --agent --hub ${hub}`;
+    return `curl -fsSL ${INSTALLER} | bash -s -- --hub ${location.origin}`;
   }
 
   async function nodeList() {
@@ -57,7 +59,7 @@
     const needs = el('ul', 'add-machine-needs');
     for (const t of [
       'Linux with systemd (Ubuntu, Debian, …)',
-      'Tailscale on that computer, signed in with the same account as this one',
+      'Tailscale: installed for you if it is missing. Sign in with the same account as this computer',
       'The coding tools you want to use there (claude, codex, …), or install them later',
     ]) needs.appendChild(el('li', '', t));
     box.appendChild(needs);

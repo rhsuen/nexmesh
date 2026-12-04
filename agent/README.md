@@ -6,13 +6,14 @@ agent 和 hub 共用同一套程式（repo 裡的 `backend/`），所以遠端�
 
 ## 安裝（建議）
 
-在 hub 的網頁按 **Add a machine**，把它給的那一行貼到這台機器執行：
+在這台機器上執行跟 hub 一樣的安裝指令，它會在 tailnet 上找到 hub 並問你要不要加入。或是在 hub 的網頁按
+**Add a machine**，它給的那一行已經帶上 hub 位址：
 
 ```bash
-curl -fsSL http://<hub>:8089/install.sh | bash -s -- --agent --hub http://<hub>:8089
+curl -fsSL https://raw.githubusercontent.com/rhsuen/nexmesh/main/install.sh | bash -s -- --hub http://<hub>:8089
 ```
 
-它會從 hub 下載同一版本的程式碼到 `~/nexmesh`、裝好 Python 套件和 ACP 轉接器、把設定寫進
+這台還沒有 Tailscale 時，它會先幫你安裝並登入。之後從 hub 下載同一版本的程式碼到 `~/nexmesh`、裝好 Python 套件和 ACP 轉接器、把設定寫進
 `~/.config/nexmesh/nexmesh.env`，然後以 systemd 使用者服務 `nexmesh-agent` 在這台機器的 Tailscale
 位址（port 8001）上執行，並確認 hub 已經列出它。之後用 `nexmesh status | logs | update | doctor | uninstall` 管理。
 
