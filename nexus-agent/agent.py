@@ -288,6 +288,11 @@ async def abort(req: AbortRequest, _auth=Depends(require_auth)):
 
 @app.websocket("/ws/terminal")
 async def terminal_ws(websocket: WebSocket):
+    # a shell on this machine: only for the hub, which sends the token
+    bearer = websocket.headers.get("authorization", "")
+    if not bearer.startswith("Bearer ") or not _token_ok(bearer[7:].strip()):
+        await websocket.close(code=4401)
+        return
     await websocket.accept()
     await local_terminal_ws(websocket)
 
