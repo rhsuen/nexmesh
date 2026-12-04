@@ -59,7 +59,7 @@ CLAUDE_BIN = _find_bin("claude", "NEXUS_CLAUDE_BIN")
 
 REDIS_URL = os.environ.get("NEXUS_REDIS_URL") or "redis://localhost:6379"
 
-# There is no login yet, so only listen on localhost unless told otherwise.
+# Tailscale decides who may use the hub (backend/auth.py); set this to the machine's Tailscale IP.
 HOST = os.environ.get("NEXUS_HOST") or "127.0.0.1"
 PORT = int(os.environ.get("NEXUS_PORT") or 8089)
 

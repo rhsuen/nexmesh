@@ -1,34 +1,20 @@
 # Nexus Agent
 
-遠端節點部署包。這個資料夾裡的檔案就是遠端機器需要同步的最小集合。
+讓 hub 使用另一台機器：在那台機器上跑聊天、終端機，並提供它的檔案、git、舊對話和各工具的登入。
 
-目前支援：
-
-- `Claude` 執行與續聊
-- `Codex` 執行與續聊
-- `Claude` / `Codex` session 列表
-- `source=claude|codex` 歷史讀取
-
-## 需要的檔案
-
-把整個 `nexus-agent/` 複製到遠端機器即可，至少包含：
-
-- `agent.py`
-- `acp.py`、`acp_settings.py`、`install-acp.sh`
-- `requirements.txt`
-- `.env.example`
-- `agent.service`
+agent 和 hub 共用同一套程式（repo 裡的 `backend/`），所以遠端機器要放**整個 repo**，不是只放這個資料夾。檔案、git、對話、登入這些 API 寫在 `backend/machine.py`，hub 和 agent 都掛同一份；agent 只多了 token 檢查、向 hub 註冊、在記憶體裡保存聊天事件，以及終端機入口。
 
 ## 安裝
 
 ```bash
-mkdir -p ~/nexus-agent
-scp -r hub-machine:~/claude-web/nexus-agent/* ~/nexus-agent/
-cd ~/nexus-agent
+git clone <repo> ~/nexus && cd ~/nexus/nexus-agent
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-cp .env.example .env
+./install-acp.sh          # 在 ~/.config/nexus-agent/acp 安裝 Node.js 22 和 ACP 轉接器（需要 npm）
+cp .env.example .env      # 然後填入下面的設定
 ```
+
+更新時在 repo 裡 `git pull`，再重啟 agent。hub 和 agent 用同一個版本，兩邊的功能就會一致。
 
 ## 設定 `.env`
 
@@ -42,18 +28,25 @@ export AGENT_PUBLIC_URL=http://this-node.tailnet.ts.net:8001
 可選設定：
 
 ```bash
-# export AGENT_NAME=my-node
+# export AGENT_NAME=my-node          # hub 上顯示的名稱（預設是主機名稱）
+# export AGENT_PORT=8001
+# export AGENT_HOST=100.x.y.z        # 只聽 Tailscale 位址（預設 0.0.0.0）
 # export CLAUDE_BIN=/home/youruser/.local/bin/claude
 # export CODEX_BIN=/home/youruser/.local/bin/codex
 # export DEFAULT_WORKDIR=/home/youruser
 ```
 
-## 前置條件（ACP）
+agent 第一次啟動時會產生一組 token，存在 `~/.config/nexus-agent/agent_config.json`，註冊時交給 hub。之後每個請求（包括終端機）都要帶這組 token。hub 那邊要讓這台機器註冊，它在 Tailscale 上必須屬於 hub 允許的帳號（見 `deploy/README.md`）。
 
-2.0 版起，聊天、舊對話列表、歷史、模型與設定選項全部透過 ACP（Agent Client Protocol）取得，不再自己解析各家 CLI。
+## 引擎
 
-1. 遠端機器要有 `npm`，然後執行 `./install-acp.sh`（會在 `~/.config/nexus-agent/acp` 安裝私有的 Node.js 22 和 Claude、Codex 轉接器）。
-2. 要用哪個引擎，就要先安裝並登入那個 CLI（`claude`、`codex`，或 `opencode`、`gemini`、`agy`（Antigravity））。轉接器沿用它們現有的登入。
-3. `acp.py` 是 hub 的 `backend/acp.py` 的複本；改了 hub 那份要同步複製過來。
+聊天、舊對話列表、歷史、模型與設定選項全部透過 ACP（Agent Client Protocol）取得。
 
-沒有安裝轉接器的引擎不會出現在選單裡。
+1. 執行 `./install-acp.sh` 安裝轉接器。
+2. 要用哪個引擎，就要先安裝並登入那個 CLI（`claude`、`codex`，或 `opencode`、`gemini`、`agy`（Antigravity））。Claude、Codex、Antigravity 也可以在 Nexus 網頁上直接登入。
+
+沒有安裝的引擎不會出現在選單裡。
+
+## 以 systemd 執行
+
+`agent.service` 是範本：把 `AGENT_DIR` 換成 `nexus-agent` 資料夾的完整路徑，再依你的系統安裝。

@@ -93,6 +93,7 @@ add their login to `NEXUS_ALLOWED_USERS`. They get the same access you have, inc
 
 ## Remote machines
 
-Deploy [`nexus-agent/`](../nexus-agent) to each one (`nexus-agent/install-acp.sh` installs its
-adapters and Node.js 22). Redeploy it after hub updates that add file or session features:
+Run [`nexus-agent/`](../nexus-agent) on each one, from a checkout of this repository: the agent
+uses the hub's `backend/` package, so both machines run the same code (`nexus-agent/install-acp.sh`
+installs its adapters and Node.js 22). Redeploy it after hub updates that add file or session features:
 an old agent answers "update its agent".
