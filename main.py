@@ -64,6 +64,7 @@ from backend.push import (
     send_push_notification,
 )
 from backend import acp
+from backend import auth
 from backend import transfer
 from backend import gitops
 from backend.files import (
@@ -91,6 +92,9 @@ from backend.terminal import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    users = await auth.allowed_users()
+    print("Nexus: allowed Tailscale users: " + (", ".join(sorted(users)) or "none (Tailscale is off: only this machine can connect)")
+          + (f"; tags: {', '.join(sorted(auth.ALLOWED_TAGS))}" if auth.ALLOWED_TAGS else ""), flush=True)
     await init_db()
     await migrate_redis_metadata_to_db()
     asyncio.create_task(node_health_loop(storage_nodes_get_all, storage_node_save))
@@ -101,6 +105,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+# Only allowed Tailscale users (and this machine itself) get in: see backend/auth.py.
+app.add_middleware(auth.TailscaleAuthMiddleware)
 templates = Jinja2Templates(directory="templates")
 class VersionedStatic(StaticFiles):
     """Files linked with ?v=<build> never change under that address: keep them for a year. Others are
