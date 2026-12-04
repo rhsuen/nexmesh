@@ -1,17 +1,20 @@
-# NexMesh
+<p align="center">
+  <img src="docs/images/hero.jpg" alt="NexMesh. The next era of coding. Code from anywhere. Every machine a node. Every agent in one place." width="100%">
+</p>
 
-[![CI](https://github.com/rhsuen/nexmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/rhsuen/nexmesh/actions/workflows/ci.yml)
+<p align="center">
+  <a href="https://github.com/rhsuen/nexmesh/actions/workflows/ci.yml"><img src="https://github.com/rhsuen/nexmesh/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/platform-Linux-lightgrey.svg" alt="Platform: Linux">
+</p>
 
-**Code from anywhere. Every machine a node. Every agent in one place.**
-
-[繁體中文](README.zh-TW.md)
+<p align="center"><a href="README.zh-TW.md">繁體中文</a></p>
 
 Use the coding agents on your own machines from any browser, your phone included.
 
-NexMesh is a small web app you run on a Linux machine. It talks to the agent CLIs you already
-use there (Claude Code, Codex, OpenCode, Gemini CLI and Antigravity) through the
-[Agent Client Protocol](https://agentclientprotocol.com), and gives you one place to chat with
-them, watch what they do, answer their questions, and look at the files they change. Other
+NexMesh is a small web app you run on a Linux machine. It works with the agent CLIs you already
+use there (Claude Code, Codex, OpenCode, Gemini CLI and Antigravity), and gives you one place to
+chat with them, watch what they do, answer their questions, and look at the files they change. Other
 machines can join, so one page reaches all of them.
 
 It is a personal tool: it runs as you, with your shell and your agents' sign-ins. Who can open
@@ -36,6 +39,41 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
 - **On your phone.** A layout for small screens; install it as an app, and get a notification
   when a task finishes.
 
+## A look around
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/chat.png" alt="A chat with Claude Code: the commands it ran and the edits it made, in line"><br>
+      <b>Chat with any agent</b><br>Every command and edit shows up as it happens.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/changes.png" alt="The Changes panel listing two changed files, ready to commit"><br>
+      <b>Review and commit</b><br>Read the diff, pick the files, commit.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/files.png" alt="Dual-pane file manager copying a checkpoint from gpu-box to this machine"><br>
+      <b>Files across machines</b><br>Drag a file from one machine to another.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/add-machine.png" alt="The Add a machine dialog with the one-line install command"><br>
+      <b>Add a machine</b><br>One line on the other computer, and it joins.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/phones.png" alt="NexMesh on a phone: the project list and a chat on gpu-box"><br>
+      <b>On your phone</b><br>Pick up any chat, on any machine, from anywhere.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/dark.png" alt="The chat view in dark mode"><br>
+      <b>Dark mode</b><br>Follows your system, or choose it yourself.
+    </td>
+  </tr>
+</table>
+
 ## How it works
 
 ```
@@ -48,8 +86,11 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
   live chat events and SQLite for its own records.
 - **Agent** (`agent/`): the same code on another machine, without the web page. It
   registers with the hub, which forwards requests to it.
-- **ACP adapters**: small Node.js programs that let NexMesh drive each CLI. The install script
-  puts them and a private Node.js 22 in NexMesh's data folder.
+- **ACP adapters**: NexMesh talks to each CLI through the
+  [Agent Client Protocol](https://agentclientprotocol.com) (ACP). OpenCode, Gemini CLI and
+  Antigravity speak it themselves; Claude Code and Codex need an adapter, a small
+  Node.js program. The install script puts the adapters and a private Node.js 22 in NexMesh's
+  data folder.
 
 ## Requirements
 
@@ -136,5 +177,3 @@ folder (they use Redis database 15, which they empty when done).
 
 [MIT](LICENSE). Third-party files in `static/vendor/` keep their own licenses
 ([list](static/vendor/README.md)).
-
-NexMesh is not affiliated with Anthropic, OpenAI, Google, or the makers of OpenCode.

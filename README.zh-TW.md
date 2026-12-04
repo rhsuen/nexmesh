@@ -1,15 +1,18 @@
-# NexMesh
+<p align="center">
+  <img src="docs/images/hero-zh.jpg" alt="NexMesh：下一個時代的寫程式方式。隨時隨地開發。每台電腦都是一個節點，各家 agent 集中在一處。" width="100%">
+</p>
 
-[![CI](https://github.com/rhsuen/nexmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/rhsuen/nexmesh/actions/workflows/ci.yml)
+<p align="center">
+  <a href="https://github.com/rhsuen/nexmesh/actions/workflows/ci.yml"><img src="https://github.com/rhsuen/nexmesh/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/platform-Linux-lightgrey.svg" alt="Platform: Linux">
+</p>
 
-**隨時隨地開發。每台電腦都是一個節點，各家 agent 集中在一處。**
-
-[English](README.md)
+<p align="center"><a href="README.md">English</a></p>
 
 用任何瀏覽器（包括手機）操作你自己機器上的程式開發 agent。
 
-NexMesh 是一個跑在 Linux 機器上的小型網頁應用程式。它透過
-[Agent Client Protocol](https://agentclientprotocol.com) 連接你在那台機器上已經在用的 agent CLI
+NexMesh 是一個跑在 Linux 機器上的小型網頁應用程式。它可以操作你在那台機器上已經在用的 agent CLI
 （Claude Code、Codex、OpenCode、Gemini CLI 和 Antigravity），讓你在同一個地方跟它們對話、看它們在做什麼、
 回答它們的問題，並查看它們改了哪些檔案。其他機器也可以加入，一個頁面就能操作所有機器。
 
@@ -29,6 +32,41 @@ NexMesh 是一個跑在 Linux 機器上的小型網頁應用程式。它透過
 - **多台機器。** 一行指令（頁面上就有）加入另一台電腦，就能在同一個頁面選它。
 - **手機也好用。** 有小螢幕版面；可以安裝成 App，任務完成時會收到通知。
 
+## 畫面一覽
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/chat.png" alt="跟 Claude Code 的對話：它執行的指令和修改都直接顯示在對話裡"><br>
+      <b>跟任何 agent 對話</b><br>每個指令、每處修改，即時顯示。
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/changes.png" alt="Changes 面板列出兩個已修改的檔案，可以直接 commit"><br>
+      <b>檢查並 commit</b><br>看 diff、選檔案、commit。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/files.png" alt="雙窗格檔案管理：把 gpu-box 上的模型檔複製到這台機器"><br>
+      <b>跨機器的檔案</b><br>把檔案從一台機器拖到另一台。
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/add-machine.png" alt="「Add a machine」對話框，顯示一行安裝指令"><br>
+      <b>加入一台機器</b><br>在另一台電腦執行一行指令就加入。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/phones.png" alt="手機上的 NexMesh：專案清單，以及 gpu-box 上的對話"><br>
+      <b>在手機上</b><br>隨時隨地接續任何機器上的對話。
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/dark.png" alt="深色模式的對話畫面"><br>
+      <b>深色模式</b><br>跟著系統設定，也可以自己切換。
+    </td>
+  </tr>
+</table>
+
 ## 架構
 
 ```
@@ -40,8 +78,9 @@ NexMesh 是一個跑在 Linux 機器上的小型網頁應用程式。它透過
 - **Hub**（`main.py`、`backend/`）：網頁應用程式本身。一個 Python（FastAPI）程序，用 Redis 存即時的對話事件，
   用 SQLite 存自己的紀錄。
 - **Agent**（`agent/`）：在另一台機器上跑同一套程式，但沒有網頁。它會向 hub 註冊，hub 再把請求轉給它。
-- **ACP 轉接器**：讓 NexMesh 能驅動各家 CLI 的 Node.js 小程式。安裝腳本會把它們和一份私有的 Node.js 22
-  放在 NexMesh 的資料夾裡。
+- **ACP 轉接器**：NexMesh 透過 [Agent Client Protocol](https://agentclientprotocol.com)（ACP）
+  跟各家 CLI 溝通。OpenCode、Gemini CLI 和 Antigravity 本身就支援；Claude Code 和 Codex 需要一個轉接器，
+  也就是一個 Node.js 小程式。安裝腳本會把轉接器和一份私有的 Node.js 22 放在 NexMesh 的資料夾裡。
 
 ## 需求
 
@@ -122,5 +161,3 @@ NexMesh 沒有密碼。每個請求都會透過 Tailscale（`tailscale whois`）
 ## 授權
 
 [MIT](LICENSE)。`static/vendor/` 裡的第三方檔案保有各自的授權（[清單](static/vendor/README.md)）。
-
-NexMesh 與 Anthropic、OpenAI、Google 或 OpenCode 的開發者沒有任何關係。
