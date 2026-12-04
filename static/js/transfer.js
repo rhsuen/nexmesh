@@ -231,13 +231,16 @@
       fileActionOn(src.node, 'delete', { path: src.path }).then((r) => {
         if (!r.ok) nexusAlert(`Copied, but the original could not be removed\n${r.error || 'failed'}`);
         if (src.node === fbNodeId && !fbViewingFile) fbLoadDir(fbCurPath);
+        refreshIfHere(src.node, parentOf(src.path));
       });
     }
     if (it.state === 'done') refreshIfHere(it.dstNode, it.dstDir);
     setTimeout(() => { if (it.state === 'done') { const i = items.indexOf(it); if (i >= 0) { items.splice(i, 1); renderTray(); } } }, 6000);
   }
+  // Show a change in a folder in whichever pane has it open: the file list or the lower pane.
   function refreshIfHere(node, dir) {
     if (node === fbNodeId && dir === fbCurPath && !fbViewingFile && $('files-panel').classList.contains('open')) fbLoadDir(fbCurPath);
+    if ($('files-panel').classList.contains('split') && node === split.st.node && dir === split.st.path) split.load(dir);
   }
 
   async function pollJobs() {
@@ -282,7 +285,10 @@
   }
 
   // ── Folder picker: used by the Copy to… dialog and by the split pane ──
-  function createPicker(els, onPick) {
+  // A folder browser for a destination. With files: true (the lower pane of the dual view) it also
+  // lists the files, so what was just copied there can be seen; the "Copy to…" dialog only needs
+  // the folders.
+  function createPicker(els, opts = {}) {
     const st = { node: 'local', path: '' };
     async function load(path) {
       els.list.innerHTML = '<div class="copy-note">Loading…</div>';
@@ -293,14 +299,28 @@
         st.path = data.path || path;
         if (typeof setPathText === 'function') setPathText(els.path, st.path); else els.path.textContent = st.path;
         els.list.innerHTML = '';
-        const dirs = (data.entries || []).filter((e) => e.type === 'dir' && (fbShowHidden || !e.hidden));
-        if (!dirs.length) els.list.innerHTML = '<div class="copy-note">No folders here</div>';
+        const shown = (data.entries || []).filter((e) => fbShowHidden || !e.hidden);
+        const dirs = shown.filter((e) => e.type === 'dir');
+        const files = opts.files ? shown.filter((e) => e.type !== 'dir') : [];
+        if (!dirs.length && !files.length) {
+          els.list.innerHTML = `<div class="copy-note">${opts.files ? 'This folder is empty' : 'No folders here'}</div>`;
+        }
         for (const d of dirs) {
           const row = document.createElement('div');
           row.className = 'copy-dir';
           row.textContent = d.name;
           row.dataset.dir = d.name;
           row.addEventListener('click', () => load(join(st.path, d.name)));
+          els.list.appendChild(row);
+        }
+        for (const f of files) {
+          const row = document.createElement('div');
+          row.className = 'copy-file';
+          const name = document.createElement('span');
+          name.className = 'copy-file-name'; name.textContent = f.name;
+          const size = document.createElement('span');
+          size.className = 'copy-file-size'; size.textContent = fmtSize(f.size);
+          row.append(name, size);
           els.list.appendChild(row);
         }
       } catch (_) { els.list.innerHTML = '<div class="copy-note">Could not load folders</div>'; }
@@ -384,7 +404,7 @@
   });
 
   // ── Desktop: split pane, drag between folders, drop files to upload ──
-  const split = createPicker({ list: $('split-list'), path: $('split-path'), up: $('split-up'), sel: $('split-node') });
+  const split = createPicker({ list: $('split-list'), path: $('split-path'), up: $('split-up'), sel: $('split-node') }, { files: true });
   $('files-split-btn').addEventListener('click', async () => {
     const panel = $('files-panel');
     const on = !panel.classList.contains('split');
