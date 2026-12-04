@@ -672,7 +672,25 @@ pre:has(> .code-copy-btn) { position: relative; }
 .node-item-name { font-size: 14px; font-weight: 600; }
 .node-item-url { font-size: 13px; color: var(--faint); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .provider-item-copy { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
-#node-modal-footer { padding: 10px 12px; display: flex; justify-content: flex-end; }
+#node-modal-footer { padding: 10px 12px; display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.add-machine-link { margin-right: auto; background: none; border: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 7px 4px; }
+.add-machine-link:hover { text-decoration: underline; }
+.add-machine-link[hidden] { display: none; }
+/* Add a machine */
+.nx-dialog.add-machine { max-width: 560px; }
+.add-machine-text { margin: 8px 0 12px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.add-machine-cmd { display: flex; gap: 8px; align-items: flex-start; }
+.add-machine-cmd code {
+  flex: 1; min-width: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border2); border-radius: 6px;
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5; word-break: break-all; user-select: all;
+}
+.add-machine-cmd .perm-btn { flex-shrink: 0; min-width: 76px; }
+.add-machine-needs { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.add-machine-status { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 14px; color: var(--muted); }
+.add-machine-status.joined { color: var(--green); font-weight: 600; }
+.add-machine-spin { width: 12px; height: 12px; border: 2px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: add-machine-spin 1s linear infinite; }
+@keyframes add-machine-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .add-machine-spin { animation: none; } }
 #node-cancel-btn, #provider-cancel-btn { background: none; border: 1px solid var(--border2); color: var(--muted); border-radius: 2px; padding: 7px 16px; cursor: pointer; font-size: 13px; }
 #node-cancel-btn:hover, #provider-cancel-btn:hover { color: var(--text); border-color: var(--muted); }
 #project-overlay { align-items: flex-start; padding-top: 12vh; }

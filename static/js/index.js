@@ -954,6 +954,8 @@ async function openProjectFlow() {
     if (res.ok) nodes = (await res.json()).nodes || [];
   } catch (_) {}
   let node = { id: 'local', name: NEXUS_HOST_NAME };
+  // only this machine so far: the picker offers to add another
+  document.getElementById('project-add-machine').hidden = nodes.some(n => n.id !== 'local');
   if (nodes.filter(n => n.id !== 'local').length) {
     try { node = await openNodeModal(nodes); } catch (_) { return; }
   }
@@ -3151,6 +3153,13 @@ document.querySelectorAll('.tkey[data-tkey]').forEach(btn =>
 );
 
 // ── Node selection modal ──
+function isTailnetUrl(url) {
+  let host;
+  try { host = new URL(url).hostname; } catch (_) { return false; }
+  if (host.endsWith('.ts.net') || host.startsWith('[fd7a:115c:a1e0:')) return true;
+  const m = host.match(/^100\.(\d+)\.\d+\.\d+$/);          // 100.64.0.0/10
+  return !!m && +m[1] >= 64 && +m[1] <= 127;
+}
 function openNodeModal(nodes) {
   return new Promise((resolve, reject) => {
     const overlay = document.getElementById('node-overlay');
@@ -3161,7 +3170,8 @@ function openNodeModal(nodes) {
       const offline = node.status === 'offline';
       const item = document.createElement('div');
       item.className = 'node-item' + (offline ? ' node-offline' : '');
-      const isHttp = node.url && node.url.startsWith('http://');
+      // plain http matters only off Tailscale: inside it the traffic is encrypted anyway
+      const isHttp = node.url && node.url.startsWith('http://') && !isTailnetUrl(node.url);
       item.innerHTML = `
         <div class="node-dot${offline ? ' offline' : ''}"></div>
         <div class="node-item-info">

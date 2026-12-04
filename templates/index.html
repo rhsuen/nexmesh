@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="/static/icons/icon-192.png">
 <meta name="theme-color" content="#f2eee6">
-<script src="/static/js/theme.js?v=20261205a"></script>
+<script src="/static/js/theme.js?v=20261205c"></script>
 <title>Nexus</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,18 +24,19 @@
 <script src="/static/vendor/xterm-addon-fit.js?v=0.8.0"></script>
 <script src="/static/vendor/xterm-addon-unicode11.js?v=0.6.0"></script>
 <script src="/static/vendor/xterm-addon-canvas.js?v=0.5.0"></script>
-<link rel="stylesheet" href="/static/css/index.css?v=20261205a">
+<link rel="stylesheet" href="/static/css/index.css?v=20261205c">
 </head>
 <body>
 
 <div id="node-overlay">
   <div id="node-modal">
     <div id="node-modal-header">
-      <h3>Choose a node</h3>
+      <h3>Choose a machine</h3>
       <button id="node-close-btn">✕</button>
     </div>
     <div id="node-list"></div>
     <div id="node-modal-footer">
+      <button id="node-add-btn" class="add-machine-link" type="button">+ Add a machine</button>
       <button id="node-cancel-btn">Cancel</button>
     </div>
   </div>
@@ -65,6 +66,7 @@
     </div>
     <div id="project-list"></div>
     <div id="node-modal-footer">
+      <button id="project-add-machine" class="add-machine-link" type="button" hidden>On another computer? Add it</button>
       <button id="project-cancel-btn">Cancel</button>
     </div>
   </div>
@@ -262,15 +264,16 @@
 </div>
 
 <script>window.NEXUS_CONFIG = {{ {"defaultWorkdir": default_workdir, "hostname": hostname}|tojson }};</script>
-<script src="/static/js/dialog.js?v=20261205a"></script>
-<script src="/static/js/markdown-stream.js?v=20261205a"></script>
-<script src="/static/js/index.js?v=20261205a"></script>
-<script src="/static/js/changes.js?v=20261205a"></script>
-<script src="/static/js/transfer.js?v=20261205a"></script>
-<script src="/static/js/models.js?v=20261205a"></script>
-<script src="/static/js/attach.js?v=20261205a"></script>
-<script src="/static/js/mentions.js?v=20261205a"></script>
-<script src="/static/js/commands.js?v=20261205a"></script>
-<script src="/static/js/mobile.js?v=20261205a"></script>
+<script src="/static/js/dialog.js?v=20261205c"></script>
+<script src="/static/js/markdown-stream.js?v=20261205c"></script>
+<script src="/static/js/index.js?v=20261205c"></script>
+<script src="/static/js/changes.js?v=20261205c"></script>
+<script src="/static/js/transfer.js?v=20261205c"></script>
+<script src="/static/js/models.js?v=20261205c"></script>
+<script src="/static/js/attach.js?v=20261205c"></script>
+<script src="/static/js/mentions.js?v=20261205c"></script>
+<script src="/static/js/commands.js?v=20261205c"></script>
+<script src="/static/js/mobile.js?v=20261205c"></script>
+<script src="/static/js/machines.js?v=20261205c"></script>
 </body>
 </html>
