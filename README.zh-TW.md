@@ -41,24 +41,37 @@ Nexus 是一個跑在 Linux 機器上的小型網頁應用程式。它透過
 
 ## 需求
 
-- 有 systemd 的 Linux、Python 3.10 以上、Redis、`git`，以及 `npm`（裝轉接器用）
-- hub 機器和每一台要打開 Nexus 的裝置，都要安裝並登入 Tailscale
-- 至少裝一個 agent CLI：`claude`、`codex`、`opencode`、`gemini` 或 `agy`
+- 有 systemd 的 Linux（Ubuntu、Debian 等），x86-64 或 ARM64
+- hub 機器和每一台要打開 Nexus 的裝置，都要有 Tailscale
+- 至少一個 agent CLI：`claude`、`codex`、`opencode`、`gemini` 或 `agy`
+- 約 1.5 GB 磁碟空間：Claude 和 Codex 的轉接器各自附帶一份完整的 CLI
+
+Node.js 22 會自動幫你裝好。在 Debian 和 Ubuntu 上，缺少 Python 3.10 以上、git 或 Redis 時，安裝程式也會詢問後幫你裝；
+其他發行版則會告訴你要先裝哪些。
 
 ## 安裝
 
-一行安裝腳本即將推出。在那之前：
+在 agent 所在的機器上，用你自己的帳號（不要用 root）執行：
 
 ```bash
-git clone https://github.com/rhsuen/nexus.git ~/nexus && cd ~/nexus
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-deploy/install-acp.sh
-NEXUS_HOST=$(tailscale ip -4) .venv/bin/python main.py
+curl -fsSL https://raw.githubusercontent.com/rhsuen/nexus/main/install.sh | bash
 ```
 
-接著在你的任何裝置上打開 `http://<這台機器的 Tailscale 名稱或 IP>:8089`。
-要讓它一直執行，請把它裝成 systemd 服務，說明在 [deploy/README.md](deploy/README.md)，裡面也列出所有設定。
+它會檢查這台機器；缺 Redis、Python venv 或 Tailscale 時，會先問你再用 `sudo` 安裝。程式碼放在 `~/nexus`，
+Nexus 會以 systemd 使用者服務的形式，在這台機器的 Tailscale 位址上執行。最後會印出要打開的網址。
+
+之後用 `nexus` 指令管理：
+
+| | |
+|---|---|
+| `nexus status` | 是否在執行，以及網址 |
+| `nexus logs -f` | 持續看紀錄 |
+| `nexus update` | 更新到最新版並重啟（再跑一次安裝指令也一樣） |
+| `nexus doctor` | 檢查它需要的所有東西 |
+| `nexus config` | 編輯設定，之後執行 `nexus restart` |
+| `nexus uninstall` | 移除（刪除任何資料前都會先問） |
+
+想手動安裝，或要看所有設定，請看 [deploy/README.md](deploy/README.md)。
 
 要加入其他機器，請看 [nexus-agent/README.md](nexus-agent/README.md)。
 

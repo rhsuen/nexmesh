@@ -12,6 +12,15 @@ The hub is one Python process (`main.py`) plus Redis. Remote machines run the ag
 
 ## Install
 
+The easy way is the installer in the repository root, which does all of the below:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rhsuen/nexus/main/install.sh | bash
+```
+
+It keeps its settings in `~/.config/nexus/nexus.env` and its data in `~/.local/share/nexus`.
+By hand:
+
 ```bash
 git clone <repo> ~/my_projects/nexus && cd ~/my_projects/nexus
 python3 -m venv .venv

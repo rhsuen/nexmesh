@@ -48,25 +48,38 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
 
 ## Requirements
 
-- Linux with systemd, Python 3.10 or newer, Redis, `git`, and `npm` (for the adapters)
-- Tailscale, signed in, on the hub and on every device you open Nexus from
-- At least one agent CLI installed: `claude`, `codex`, `opencode`, `gemini` or `agy`
+- Linux with systemd (Ubuntu, Debian and others), x86-64 or ARM64
+- Tailscale on the hub and on every device you open Nexus from
+- At least one agent CLI: `claude`, `codex`, `opencode`, `gemini` or `agy`
+- About 1.5 GB of disk: the Claude and Codex adapters each bring their own copy of their CLI
+
+Node.js 22 is set up for you. On Debian and Ubuntu, the installer also offers to install
+Python 3.10+, git and Redis if they are missing; elsewhere it tells you what to install.
 
 ## Install
 
-A one-line installer is on the way. Until then:
+Run this as yourself (not root) on the machine your agents are on:
 
 ```bash
-git clone https://github.com/rhsuen/nexus.git ~/nexus && cd ~/nexus
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-deploy/install-acp.sh
-NEXUS_HOST=$(tailscale ip -4) .venv/bin/python main.py
+curl -fsSL https://raw.githubusercontent.com/rhsuen/nexus/main/install.sh | bash
 ```
 
-Then open `http://<the machine's Tailscale name or IP>:8089` on any of your devices.
-To keep it running, install it as a systemd service: see [deploy/README.md](deploy/README.md),
-which also lists every setting.
+It checks the machine, asks before installing anything with `sudo` (Redis, Python's venv, or
+Tailscale, if missing), puts the code in `~/nexus`, and runs Nexus as a systemd user service on
+this machine's Tailscale address. At the end it prints the address to open.
+
+Then use the `nexus` command:
+
+| | |
+|---|---|
+| `nexus status` | is it running, and its address |
+| `nexus logs -f` | follow the log |
+| `nexus update` | get the latest version and restart (running the installer again does the same) |
+| `nexus doctor` | check everything it needs |
+| `nexus config` | edit the settings, then `nexus restart` |
+| `nexus uninstall` | remove it (asks before deleting any data) |
+
+To install by hand instead, or for every setting, see [deploy/README.md](deploy/README.md).
 
 To add another machine, see [nexus-agent/README.md](nexus-agent/README.md).
 
