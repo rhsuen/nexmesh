@@ -74,15 +74,7 @@ function addCodeCopyButton(pre) {
       btn.textContent = 'Copied'; btn.classList.add('copied');
       setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 2000);
     };
-    navigator.clipboard.writeText(text).then(finish).catch(() => {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text; ta.style.cssText = 'position:fixed;opacity:0';
-        document.body.appendChild(ta); ta.select(); document.execCommand('copy');
-        document.body.removeChild(ta);
-      } catch(_) {}
-      finish();
-    });
+    nexusCopy(text).then(finish);
   });
   pre.appendChild(btn);
   const wrapBtn = document.createElement('button');
@@ -1423,7 +1415,7 @@ function makeWebLogin(ev, node, showTerminal) {
       const val = document.createElement('code'); val.textContent = v.code;
       const copy = document.createElement('button');
       copy.type = 'button'; copy.className = 'perm-btn'; copy.textContent = 'Copy';
-      copy.addEventListener('click', () => navigator.clipboard && navigator.clipboard.writeText(v.code).then(() => { copy.textContent = 'Copied'; }));
+      copy.addEventListener('click', () => nexusCopy(v.code).then(ok => { copy.textContent = ok ? 'Copied' : 'Copy failed'; }));
       code.append(val, copy);
       steps.appendChild(code);
       status.textContent = 'Waiting for you to finish on that page…';
@@ -1820,14 +1812,7 @@ function addCopyButton(bubble, getText) {
   btn.addEventListener("click", () => {
     const text = getText();
     if (!text) return;
-    navigator.clipboard.writeText(text).then(() => {
-      btn.textContent = "Copied"; btn.classList.add("copied");
-      setTimeout(() => { btn.textContent = "Copy"; btn.classList.remove("copied"); }, 2000);
-    }).catch(() => {
-      const ta = document.createElement("textarea");
-      ta.value = text; ta.style.cssText = "position:fixed;opacity:0";
-      document.body.appendChild(ta); ta.select(); document.execCommand("copy");
-      document.body.removeChild(ta);
+    nexusCopy(text).then(() => {
       btn.textContent = "Copied"; btn.classList.add("copied");
       setTimeout(() => { btn.textContent = "Copy"; btn.classList.remove("copied"); }, 2000);
     });

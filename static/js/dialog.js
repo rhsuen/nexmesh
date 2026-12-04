@@ -102,6 +102,28 @@
     return next;
   }
 
+  // Copy text. Over plain http (a Tailscale address) the page is not a "secure context" and the
+  // browser leaves out navigator.clipboard entirely, so fall back to the old way. Resolves with
+  // whether it worked.
+  window.nexusCopy = function (text) {
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (_) {}
+      ta.remove();
+      return ok;
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(() => true, () => fallback());
+    }
+    return Promise.resolve(fallback());
+  };
+
   window.nexusConfirm = (text, opts) => show('confirm', text, opts);
   window.nexusAlert = (text, opts) => show('alert', text, opts);
   window.nexusPrompt = (text, value, opts) => show('prompt', text, Object.assign({}, opts, { value }));
