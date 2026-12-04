@@ -30,6 +30,8 @@ from backend.storage import (
     node_save as storage_node_save,
     nodes_get_all as storage_nodes_get_all,
     save_imported_sessions as storage_save_imported_sessions,
+    delete_push_subscriptions,
+    load_push_subscriptions,
     save_push_subscription,
     table_count,
 )
@@ -53,6 +55,9 @@ from backend.redis_client import (
     task_set_status,
 )
 from backend.push import (
+    describe as describe_push,
+    ensure_vapid_keys,
+    first_to_tell,
     get_vapid_public_key,
     load_push_subscriptions_legacy,
     send_push_notification,
@@ -76,6 +81,11 @@ async def lifespan(app: FastAPI):
           + (f"; tags: {', '.join(sorted(auth.ALLOWED_TAGS))}" if auth.ALLOWED_TAGS else ""), flush=True)
     await init_db()
     await migrate_redis_metadata_to_db()
+    try:
+        if await asyncio.to_thread(ensure_vapid_keys):
+            await delete_push_subscriptions(await load_push_subscriptions())     # they belong to an older key
+    except Exception as e:
+        print(f"NexMesh: notifications are off, no push key could be made: {e}", flush=True)
     asyncio.create_task(node_health_loop(storage_nodes_get_all, storage_node_save))
     asyncio.create_task(cleanup_stale_tasks())
     asyncio.create_task(acp.warm_sessions())
@@ -178,9 +188,37 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let data = {title: 'NexMesh', body: 'Task finished'};
   try { data = e.data.json(); } catch {}
-  e.waitUntil(self.registration.showNotification(data.title, {
-    body: data.body, icon: '/icon.svg', badge: '/icon.svg', tag: 'task', renotify: true
-  }));
+  e.waitUntil((async () => {
+    // Someone looking at NexMesh right now sees the task end on the page: no notification (and no buzz).
+    // The test sent when notifications are turned on is always shown, that is what it is for.
+    if (data.tag !== 'test') {
+      const open = await clients.matchAll({type: 'window', includeUncontrolled: true});
+      if (open.some(c => c.visibilityState === 'visible' && c.focused)) return;
+    }
+    await self.registration.showNotification(data.title, {
+      body: data.body, icon: '/static/icons/icon-192.png', badge: '/static/icons/badge-96.png', tag: data.tag || 'nexmesh', renotify: true
+    });
+  })());
+});
+// The browser changes a subscription now and then (it expired, the app was reinstalled, the hub got a new
+// key). Without this the notifications would stop without a word: subscribe again with the hub's current
+// key and tell the hub, which forgets the old one.
+function keyBytes(b64) {
+  const raw = atob((b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+const post = (url, sub) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify({subscription: sub.toJSON ? sub.toJSON() : sub})});
+self.addEventListener('pushsubscriptionchange', e => {
+  e.waitUntil((async () => {
+    try {
+      const {key} = await (await fetch('/api/push/vapid-public-key')).json();
+      if (!key) return;
+      const sub = await self.registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: keyBytes(key)});
+      await post('/api/push/subscribe', sub);
+      if (e.oldSubscription && e.oldSubscription.endpoint !== sub.endpoint) await post('/api/push/unsubscribe', e.oldSubscription);
+    } catch (err) { /* the page tries again when it is opened */ }
+  })());
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
@@ -247,7 +285,7 @@ async function watchTask(taskId) {
             if (!visible) {
               const body = (ev.result || 'Task finished').slice(0, 100);
               await self.registration.showNotification('NexMesh task finished', {
-                body, icon: '/icon.svg', badge: '/icon.svg', tag: 'task', renotify: true
+                body, icon: '/static/icons/icon-192.png', badge: '/static/icons/badge-96.png', tag: 'task', renotify: true
               });
               list.forEach(c => c.postMessage({type:'swNotified', taskId}));
             }
@@ -435,6 +473,19 @@ async def push_subscribe(req: PushSubscription):
     return {"ok": True}
 
 
+@app.post("/api/push/unsubscribe")
+async def push_unsubscribe(req: PushSubscription):
+    await delete_push_subscriptions([req.subscription])
+    return {"ok": True}
+
+
+@app.post("/api/push/test")
+async def push_test():
+    """A notification to every subscribed device, so turning them on can be seen to work."""
+    sent = await send_push_notification("NexMesh", "Notifications are on. You will hear from here when a task finishes.", "test")
+    return {"ok": sent > 0, "sent": sent}
+
+
 # ── Chat / task streaming ─────────────────────────────────────────────────────
 
 @app.post("/api/chat")
@@ -459,6 +510,7 @@ async def chat(req: ChatRequest):
             )
         task_id = result["task_id"]
         await r.set(f"nexus:task:{task_id}:node", req.node_id, ex=TASK_TTL)
+        await r.set(f"nexus:task:{task_id}:dir", req.workdir or "", ex=TASK_TTL)    # for the notification
         return {"task_id": task_id, "node_id": req.node_id}
 
     task_id = req.client_task_id or str(uuid.uuid4())
@@ -509,8 +561,10 @@ async def stream_task(task_id: str):
             await client.aclose()
             return Response(status_code=404)
 
+        project_dir = await r.get(f"nexus:task:{task_id}:dir") or ""
+
         async def proxy_generate():
-            result_text = "Task finished"
+            result_text, failure = "", ""
             try:
                 async for chunk in resp.aiter_text():
                     yield chunk
@@ -522,8 +576,12 @@ async def stream_task(task_id: str):
                                     for block in (ev.get("message") or {}).get("content", []):
                                         if block.get("type") == "text":
                                             result_text = block["text"][:100]
+                                if ev.get("type") == "error":
+                                    failure = str(ev.get("message") or "error")
                                 if ev.get("type") == "done":
-                                    await send_push_notification("NexMesh task finished", result_text)
+                                    if await first_to_tell(r, task_id):
+                                        title, body = describe_push(project_dir, node.get("name", ""), result_text, failure)
+                                        await send_push_notification(title, body, f"task-{task_id}")
                             except Exception:
                                 pass
             except Exception:

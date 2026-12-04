@@ -1,11 +1,13 @@
 import asyncio
 import json
 import os
+import socket
 from typing import Optional
 
 import httpx
 from pydantic import BaseModel
 from backend import acp
+from backend.push import describe
 
 
 class ChatRequest(BaseModel):
@@ -46,7 +48,8 @@ async def run_task(
 ):
     """Run one chat turn through the tool's ACP adapter and stream it to the UI."""
     r = await get_redis()
-    result_text = "Task finished"
+    result_text = ""
+    failure = ""
 
     async def push(data: str):
         await task_push(r, task_id, data)
@@ -64,14 +67,16 @@ async def run_task(
         if text:
             result_text = text[:100]
     except Exception as e:
-        await push(json.dumps({"type": "error", "message": str(e) or type(e).__name__}))
+        failure = str(e) or type(e).__name__
+        await push(json.dumps({"type": "error", "message": failure}))
     finally:
         processes.pop(task_id, None)
         if await task_get_status(r, task_id) == "aborted":
             return
         await push(json.dumps({"type": "done"}))
         await task_set_status(r, task_id, "done")
-        await send_push_notification("NexMesh task finished", result_text)
+        title, body = describe(cwd, socket.gethostname(), result_text, failure)
+        await send_push_notification(title, body, f"task-{task_id}")
 
 
 async def agent_headers(node: dict) -> dict:

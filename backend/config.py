@@ -18,11 +18,13 @@ Environment variables:
     NEXMESH_GEMINI_BIN            path to the gemini CLI
     NEXMESH_AGY_BIN               path to the Antigravity CLI (agy)
     NEXMESH_USE_ACP               set to 0 to turn the ACP adapters off
+    NEXMESH_VAPID_SUBJECT         contact for push services: mailto:you@example.com, or https://example.com (no path)
     NEXMESH_REDIS_URL             redis url (default: redis://localhost:6379)
     NEXMESH_HOST                  bind address (default: 127.0.0.1)
     NEXMESH_PORT                  bind port (default: 8089)
 """
 import os
+import re
 import shutil
 
 
@@ -44,6 +46,12 @@ if not os.path.exists(DB_PATH) and os.path.exists(os.path.join(DATA_DIR, "nexus.
     for _suffix in ("", "-wal", "-shm"):
         if os.path.exists(os.path.join(DATA_DIR, "nexus.db" + _suffix)):
             os.rename(os.path.join(DATA_DIR, "nexus.db" + _suffix), DB_PATH + _suffix)
+# Push services ask for a way to reach whoever sends to them: a mailto: address, or an https:// host with no
+# path (the signing library turns anything else away, and so does Apple). Nobody's own address is sent by
+# default.
+VAPID_SUBJECT = os.environ.get("NEXMESH_VAPID_SUBJECT", "").strip()
+if not re.match(r"^(mailto:[^\s@]+@[\w.-]+\.[\w.-]+|https://[\w-]+(\.[\w-]+)+)$", VAPID_SUBJECT, re.IGNORECASE):
+    VAPID_SUBJECT = "https://github.com"
 VAPID_PRIVATE_KEY = os.path.join(DATA_DIR, "vapid_private.pem")
 VAPID_PUBLIC_KEY_FILE = os.path.join(DATA_DIR, "vapid_public.txt")
 PUSH_SUBS_FILE = os.path.join(DATA_DIR, "push_subscriptions.json")
