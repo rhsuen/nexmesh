@@ -3210,15 +3210,15 @@ function openProviderModal(currentProvider, nodeId) {
     const overlay = document.getElementById('provider-overlay');
     const listEl = document.getElementById('provider-list');
     let options = [
-      { id: 'claude', name: 'Claude', desc: 'Default workflow with the existing streaming format and session resume.' },
-      { id: 'codex', name: 'Codex', desc: 'Runs sessions through the Codex CLI; Codex history can be imported.' },
+      { id: 'claude', name: 'Claude' },
+      { id: 'codex', name: 'Codex' },
     ];
     // The machine lists the tools it can run (through ACP); an older agent keeps the two built-in choices.
     {
       try {
         const r = await fetch(!nodeId || nodeId === 'local' ? '/api/providers' : `/api/proxy/${encodeURIComponent(nodeId)}/api/providers`);
         const list = r.ok ? await r.json() : null;
-        if (Array.isArray(list) && list.length) options = list.map(p => ({ id: p.id, name: p.name, desc: p.desc }));
+        if (Array.isArray(list) && list.length) options = list.map(p => ({ id: p.id, name: p.name }));
       } catch (_) { /* keep the two built-in choices */ }
     }
     overlay.classList.add('open');
@@ -3230,7 +3230,6 @@ function openProviderModal(currentProvider, nodeId) {
         <div class="node-dot${opt.id === currentProvider ? '' : ' offline'}"></div>
         <div class="node-item-info">
           <div class="node-item-name">${opt.name}${opt.id === currentProvider ? ' <span style="color:#58a6ff;font-size:11px">Default</span>' : ''}</div>
-          <div class="provider-item-copy">${opt.desc} The chat stays bound to this engine once created.</div>
         </div>
       `;
       item.addEventListener('click', () => { cleanup(); resolve(opt); });

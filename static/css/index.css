@@ -671,7 +671,6 @@ pre:has(> .code-copy-btn) { position: relative; }
 .node-item-info { flex: 1; min-width: 0; }
 .node-item-name { font-size: 14px; font-weight: 600; }
 .node-item-url { font-size: 13px; color: var(--faint); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.provider-item-copy { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
 #node-modal-footer { padding: 10px 12px; display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .add-machine-link { margin-right: auto; background: none; border: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 7px 4px; }
 .add-machine-link:hover { text-decoration: underline; }
