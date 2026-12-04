@@ -54,7 +54,8 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
 - Linux with systemd (Ubuntu, Debian and others), x86-64 or ARM64
 - Tailscale on the hub and on every device you open NexMesh from
 - At least one agent CLI: `claude`, `codex`, `opencode`, `gemini` or `agy`
-- About 1.5 GB of disk: the Claude and Codex adapters each bring their own copy of their CLI
+- Disk: about 600 MB for the Claude Code adapter and 450 MB for the Codex one, which each bring
+  their own copy of the CLI. You choose which to install; OpenCode, Gemini and Antigravity need none
 
 Node.js 22 is set up for you. On Debian and Ubuntu, the installer also offers to install
 Python 3.10+, git and Redis if they are missing; elsewhere it tells you what to install.
@@ -71,7 +72,9 @@ curl -fsSL https://raw.githubusercontent.com/rhsuen/nexmesh/main/install.sh | ba
 2. **Hub or one more machine.** It looks for a NexMesh on your tailnet. On your first computer it
    finds none and sets that one up as the **hub**, the web app you open from any device. On the
    next ones it finds the hub and offers to **join** it.
-3. **The rest.** It asks before installing anything with `sudo` (Python's venv, and for a hub git
+3. **Adapters.** Claude Code and Codex need an ACP adapter of a few hundred MB each. It asks
+   which to install, suggesting the tools it finds; `nexmesh adapters add|remove` changes that later.
+4. **The rest.** It asks before installing anything with `sudo` (Python's venv, and for a hub git
    and Redis), puts the code in `~/nexmesh`, and runs NexMesh as a systemd user service on the
    computer's Tailscale address. A hub prints the address to open; a joined computer shows up in
    the hub, ready to run agents and open files there.
@@ -85,6 +88,7 @@ Then use the `nexmesh` command:
 | `nexmesh update` | get the latest version and restart (running the installer again does the same) |
 | `nexmesh doctor` | check everything it needs |
 | `nexmesh config` | edit the settings, then `nexmesh restart` |
+| `nexmesh adapters add codex` | install the adapter Codex (or Claude Code) needs; `remove` takes it away |
 | `nexmesh uninstall` | remove it (asks before deleting any data) |
 
 To install by hand instead, or for every setting, see [deploy/README.md](deploy/README.md).

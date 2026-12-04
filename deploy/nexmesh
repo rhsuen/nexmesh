@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# nexus: manage the NexMesh installed by install.sh.
+# nexmesh: manage the NexMesh installed by install.sh.
 set -euo pipefail
 
 CONFIG_DIR="${NEXMESH_CONFIG_DIR:-$HOME/.config/nexmesh}"
@@ -39,6 +39,9 @@ ${B}nexmesh${N}: manage NexMesh
   nexmesh doctor        check everything NexMesh needs
   nexmesh url           print its address
   nexmesh config        open the settings file in \$EDITOR
+  nexmesh adapters      which ACP adapters are installed
+  nexmesh adapters add|remove claude|codex
+                        install or remove the adapter Claude Code or Codex needs
   nexmesh uninstall     remove the service and this command (asks about the data)
 EOF
 }
@@ -78,8 +81,17 @@ print(n[0].get("status", "?") if n else "missing")' "$(url)" 2>/dev/null || echo
   elif [ "$(redis-cli -h 127.0.0.1 ping 2>/dev/null)" = "PONG" ]; then good "Redis is running"
   elif command -v redis-cli >/dev/null; then bad "Redis is not answering (sudo systemctl start redis-server)"
   else note "Cannot check Redis (no redis-cli)"; fi
-  local node="$DATA/acp/node_modules/node/bin/node"
-  if [ -x "$node" ]; then good "Node.js for the adapters: $("$node" --version)"; else bad "Adapters not installed (nexmesh update)"; fi
+  local node="$DATA/acp/node_modules/node/bin/node" name
+  if [ "$(adapters_setting)" = none ]; then
+    note "No ACP adapters: Claude Code and Codex are not offered (nexmesh adapters add claude)"
+  elif [ -x "$node" ]; then
+    good "Node.js for the adapters: $("$node" --version)"
+    for name in $(adapters_setting | tr ',' ' '); do
+      if adapter_installed "$name"; then good "Adapter: $name"; else bad "Adapter $name is missing (nexmesh adapters add $name)"; fi
+    done
+  else
+    bad "Adapters not installed (nexmesh update)"
+  fi
   [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = "yes" ] \
     && good "Keeps running after you log out" || note "Stops when you log out (sudo loginctl enable-linger $(id -un))"
 
@@ -131,7 +143,43 @@ uninstall() {
   echo "NexMesh is uninstalled. Your agents' own chats and sign-ins were not touched."
 }
 
+declare -A ADAPTER_PKG=([claude]=@agentclientprotocol/claude-agent-acp [codex]=@agentclientprotocol/codex-acp)
+# installs from before the choice existed have both
+adapters_setting() { local a; a=$(setting NEXMESH_ADAPTERS); echo "${a:-claude,codex}"; }
+adapter_installed() { [ -d "$DATA/acp/node_modules/${ADAPTER_PKG[$1]}" ]; }
+
+adapters() {
+  local action="${1:-}" name="${2:-}" list new=() n
+  list=$(adapters_setting)
+  if [ -z "$action" ]; then
+    for n in claude codex; do
+      case ",$list," in
+        *",$n,"*) if adapter_installed "$n"; then echo "  $n: installed"; else echo "  $n: chosen, not installed (nexmesh update)"; fi ;;
+        *) echo "  $n: not installed (nexmesh adapters add $n)" ;;
+      esac
+    done
+    echo "  OpenCode, Gemini and Antigravity need no adapter."
+    return 0
+  fi
+  case "$action" in add|remove) ;; *) die "Use: nexmesh adapters add|remove claude|codex" ;; esac
+  case "$name" in claude|codex) ;; *) die "Which adapter: claude or codex?" ;; esac
+  for n in claude codex; do
+    case ",$list," in *",$n,"*) [ "$action" = remove ] && [ "$n" = "$name" ] || new+=("$n") ;; *) [ "$action" = add ] && [ "$n" = "$name" ] && new+=("$n") ;; esac
+  done
+  list=$(IFS=,; echo "${new[*]}"); list=${list:-none}
+  # the choice is kept in the settings, so an update keeps it
+  if grep -q '^NEXMESH_ADAPTERS=' "$ENV_FILE"; then
+    sed -i "s/^NEXMESH_ADAPTERS=.*/NEXMESH_ADAPTERS=$list/" "$ENV_FILE"
+  else
+    echo "NEXMESH_ADAPTERS=$list" >> "$ENV_FILE"
+  fi
+  ADAPTERS="${list//,/ }" bash "$DIR/deploy/install-acp.sh" "$DATA/acp"
+  systemctl --user restart "$SERVICE"
+  echo "Done: $( [ "$action" = add ] && echo "added" || echo "removed") the $name adapter, and restarted NexMesh."
+}
+
 case "${1:-}" in
+  adapters) shift; adapters "$@" ;;
   status)
     systemctl --user --no-pager status "$SERVICE" | head -5 || true
     echo

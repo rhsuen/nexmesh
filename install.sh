@@ -14,6 +14,9 @@
 #
 # Options: --hub URL  join that hub without asking (the "Add a machine" button gives this line)
 #          --role hub set this machine up as a hub without asking
+#          --adapters claude,codex | claude | codex | none
+#                     which ACP adapters to install (Claude Code and Codex need one, about 400 MB
+#                     each; OpenCode, Gemini and Antigravity need none). Asked when not given.
 # A machine that joins a hub gets the hub's own code from it, so both always run the same version.
 #
 # Settings (environment), all optional:
@@ -30,7 +33,7 @@
 set -euo pipefail
 
 main() {
-  local update=0 role=""
+  local update=0 role="" adapters=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --update) update=1 ;;
@@ -39,6 +42,8 @@ main() {
       --hub=*) NEXMESH_HUB="${1#--hub=}"; role=agent ;;
       --role) shift; role="${1:-}" ;;
       --role=*) role="${1#--role=}" ;;
+      --adapters) shift; adapters="${1:-}" ;;
+      --adapters=*) adapters="${1#--adapters=}" ;;
       *) die "Unknown option: $1" ;;
     esac
     shift
@@ -82,6 +87,7 @@ main() {
   UNIT_DIR="$HOME/.config/systemd/user"
 
   check_packages
+  choose_adapters "$adapters"
   if [ "$ROLE" = agent ]; then
     check_hub
     get_code_from_hub
@@ -89,8 +95,12 @@ main() {
     get_code
   fi
   install_python
-  step "Installing the agent adapters (Node.js 22, Claude and Codex ACP)"
-  bash "$NEXMESH_DIR/deploy/install-acp.sh" "$NEXMESH_DATA_DIR/acp" 2>&1 | indent
+  if [ "$NEXMESH_ADAPTERS" = none ]; then
+    step "No ACP adapters to install"
+  else
+    step "Installing the ACP adapters: ${NEXMESH_ADAPTERS//,/ and } (with a private Node.js 22)"
+  fi
+  ADAPTERS="${NEXMESH_ADAPTERS//,/ }" bash "$NEXMESH_DIR/deploy/install-acp.sh" "$NEXMESH_DATA_DIR/acp" 2>&1 | indent
   write_config
   install_service
   install_command
@@ -124,7 +134,7 @@ ask() {
 load_env() {   # KEY=VALUE lines only; never run the file
   local key value
   while IFS='=' read -r key value; do
-    case "$key" in NEXMESH_DIR|NEXMESH_DATA_DIR|NEXMESH_PORT|NEXMESH_SERVICE|NEXMESH_REPO|NEXMESH_BRANCH|NEXMESH_BIN_DIR|NEXMESH_ROLE|NEXMESH_HUB)
+    case "$key" in NEXMESH_DIR|NEXMESH_DATA_DIR|NEXMESH_PORT|NEXMESH_SERVICE|NEXMESH_REPO|NEXMESH_BRANCH|NEXMESH_BIN_DIR|NEXMESH_ROLE|NEXMESH_HUB|NEXMESH_ADAPTERS)
       [ -n "${!key:-}" ] || printf -v "$key" '%s' "$value" ;;
     esac
   done < <(grep -E '^[A-Z_]+=' "$1")
@@ -338,6 +348,56 @@ choose_role() {
   if [ "$ROLE" = hub ]; then ok "This machine will be the hub"; else ok "This machine will join $NEXMESH_HUB"; fi
 }
 
+has_tool() { command -v "$1" >/dev/null || [ -x "$HOME/.local/bin/$1" ]; }
+
+# A yes/no question whose answer is "no" when Enter is pressed.
+ask_no() {
+  local answer
+  printf '  %s?%s %s [y/N] ' "$Y" "$N" "$1" >/dev/tty
+  read -r answer </dev/tty || answer=n
+  case "$answer" in y|Y|yes|Yes) return 0 ;; *) return 1 ;; esac
+}
+
+# Claude Code and Codex are driven through an ACP adapter of about 400 MB each; OpenCode, Gemini
+# and Antigravity speak ACP themselves. Install only the ones wanted: given with --adapters, kept
+# from the last install, or asked, with the tools found on this machine as the default.
+choose_adapters() {
+  local given="${1:-}" name chosen=() found=() add=()
+  step "Choosing the ACP adapters"
+  for name in claude codex; do has_tool "$name" && found+=("$name"); done
+  if [ -n "$given" ]; then
+    NEXMESH_ADAPTERS="$given"
+  elif [ -n "${NEXMESH_ADAPTERS:-}" ]; then
+    # an update keeps the earlier choice; point out a tool installed since
+    for name in "${found[@]}"; do
+      case ",$NEXMESH_ADAPTERS," in *",$name,"*) ;; *) add+=("$name") ;; esac
+    done
+    [ ${#add[@]} -gt 0 ] && warn "${add[*]} is on this machine now, without its adapter. To add it: nexmesh adapters add ${add[0]}"
+  elif [ "${NEXMESH_YES:-}" = "1" ] || ! { : </dev/tty; } 2>/dev/null; then
+    NEXMESH_ADAPTERS=$(IFS=,; echo "${found[*]}")
+  else
+    for name in claude codex; do
+      local label; label=$([ "$name" = claude ] && echo "Claude Code" || echo "Codex")
+      if has_tool "$name"; then
+        ask "Install the $label adapter (about 400 MB)? $label is on this machine." && chosen+=("$name")
+      else
+        ask_no "Install the $label adapter (about 400 MB)? $label is not installed here." && chosen+=("$name")
+      fi
+    done
+    NEXMESH_ADAPTERS=$(IFS=,; echo "${chosen[*]}")
+  fi
+  NEXMESH_ADAPTERS="${NEXMESH_ADAPTERS// /}"
+  [ -n "$NEXMESH_ADAPTERS" ] || NEXMESH_ADAPTERS=none
+  for name in ${NEXMESH_ADAPTERS//,/ }; do
+    case "$name" in claude|codex|none) ;; *) die "Unknown adapter '$name': choose from claude, codex, none." ;; esac
+  done
+  if [ "$NEXMESH_ADAPTERS" = none ]; then
+    ok "No adapters: Claude Code and Codex will not be offered. Add one later: nexmesh adapters add claude"
+  else
+    ok "Adapters: ${NEXMESH_ADAPTERS//,/, }. OpenCode, Gemini and Antigravity need none."
+  fi
+}
+
 # ── Install ──────────────────────────────────────────────────────────────────
 
 get_code() {
@@ -382,6 +442,7 @@ write_config() {
     echo "NEXMESH_BRANCH=$NEXMESH_BRANCH"
     echo "NEXMESH_BIN_DIR=$NEXMESH_BIN_DIR"
     echo "NEXMESH_ROLE=$ROLE"
+    echo "NEXMESH_ADAPTERS=$NEXMESH_ADAPTERS"
     if [ "$ROLE" = agent ]; then
       # what agent/agent.py reads
       echo "NEXMESH_HUB=$NEXMESH_HUB"
@@ -393,7 +454,7 @@ write_config() {
     fi
     # keep anything the owner added (NEXMESH_ALLOWED_USERS, AGENT_NAME, ...)
     if [ -f "$ENV_FILE" ]; then
-      grep -vE '^(# NexMesh settings|# Change them here|NEXMESH_(HOST|PORT|DATA_DIR|DIR|SERVICE|REPO|BRANCH|BIN_DIR|ROLE|HUB)=|(HUB_URL|AGENT_HOST|AGENT_PORT|AGENT_PUBLIC_URL|AGENT_DATA_DIR)=)' "$ENV_FILE" || true
+      grep -vE '^(# NexMesh settings|# Change them here|NEXMESH_(HOST|PORT|DATA_DIR|DIR|SERVICE|REPO|BRANCH|BIN_DIR|ROLE|HUB|ADAPTERS)=|(HUB_URL|AGENT_HOST|AGENT_PORT|AGENT_PUBLIC_URL|AGENT_DATA_DIR)=)' "$ENV_FILE" || true
     fi
   } > "$tmp"
   mv "$tmp" "$ENV_FILE"
