@@ -10,6 +10,8 @@
 
 <p align="center"><a href="README.zh-TW.md">繁體中文</a></p>
 
+https://github.com/user-attachments/assets/76bc7464-92df-4e9c-9270-0920a10db836
+
 Use the coding agents on your own machines from any browser, your phone included.
 
 NexMesh is a small web app you run on a Linux machine. It works with the agent CLIs you already
@@ -31,7 +33,8 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
   terminal.
 - **A terminal** in the browser, opening in the chat's project folder.
 - **Files.** Browse, preview (code, pictures, PDF, and Office files with LibreOffice), upload,
-  download, rename, move, delete, and copy files between machines.
+  download, rename, move, delete, and copy files between machines. A path in an answer opens here
+  with one tap.
 - **Git changes.** See what the agent changed, read the diff, commit the files you choose,
   undo changes, and switch branches.
 - **More machines.** Add another computer with one line (the page gives it to you), then pick
@@ -39,7 +42,8 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
 - **How each machine is doing.** Processor, memory, disk and temperature of every machine in
   one window.
 - **On your phone.** A layout for small screens; install it as an app, and get a notification
-  when a task finishes (needs an https address, such as the one `tailscale serve` gives).
+  when a task finishes or the agent waits for your OK (needs an https address, such as the one
+  `tailscale serve` gives).
 - **Voice.** Speak your message and hear a one-line summary of the answer.
 
 ## A look around
