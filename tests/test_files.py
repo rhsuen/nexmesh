@@ -22,7 +22,18 @@ def test_list_folder(machine, workdir):
 
 
 def test_list_outside_home_shows_home(machine, home):
-    assert machine.get("/api/files", params={"path": "/etc"}).json()["path"] == home
+    data = machine.get("/api/files", params={"path": "/etc"}).json()
+    assert data["path"] == home and data["outside"] is True
+
+
+def test_a_path_from_a_chat_says_what_it_is(machine, workdir, home):
+    write(os.path.join(workdir, "notes.md"))
+    data = machine.get("/api/files", params={"path": os.path.join(workdir, "notes.md")}).json()
+    assert data == {"path": os.path.join(workdir, "notes.md"), "file": True, "entries": []}
+    gone = machine.get("/api/files", params={"path": os.path.join(workdir, "gone")}).json()
+    assert gone["missing"] is True and gone["entries"] == []
+    assert machine.get("/api/files", params={"path": "~"}).json()["path"] == home
+    assert "outside" not in machine.get("/api/files", params={"path": workdir}).json()
 
 
 def test_mkdir(machine, workdir):

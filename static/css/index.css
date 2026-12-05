@@ -1422,3 +1422,6 @@ pre:has(> .code-copy-btn) { position: relative; }
   .nx-dialog-actions { flex-direction: column-reverse; }
   .nx-dialog-btn { padding: 13px 16px; font-size: 15px; }
 }
+/* a path in a chat answer: opens in Files */
+.text-content code.chat-path { cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); text-underline-offset: 3px; }
+.text-content code.chat-path:hover, .text-content code.chat-path:focus-visible { color: var(--accent); outline: none; }

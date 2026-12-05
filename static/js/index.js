@@ -3705,6 +3705,69 @@ function openFileBrowser(nodeId, startPath) {
   fbLoadDir(startPath || NEXMESH_HOME);
 }
 
+// ── Paths in a chat open in Files ──
+// A path the agent writes in `code` (an answer, a table) becomes a link: a folder opens in Files, a file
+// opens in its viewer, on the machine of the chat. Relative paths are read from the chat's folder.
+const CHAT_PATH_EXT = /\.(py|js|mjs|cjs|ts|tsx|jsx|vue|svelte|md|txt|json|ya?ml|toml|ini|cfg|conf|env|html?|css|scss|sh|bash|zsh|go|rs|java|kt|swift|c|h|cc|cpp|hpp|cs|rb|php|sql|ipynb|csv|tsv|log|lock|xml|svg|png|jpe?g|gif|webp|pdf|mp4|webm|mp3|wav|pt|pth|ckpt|safetensors|onnx|gguf|bin|zip|tar|gz|dockerfile)$/i;
+function chatPathOf(text) {
+  const t = String(text || '').trim().replace(/:\d+(:\d+)?$/, '');            // file.py:12 → file.py
+  if (!t || t.length > 400 || /\s|:\/\/|[`*<>|"'$(){};,]/.test(t) || !/[a-z~]/i.test(t)) return '';
+  if (/^(node|next|vue|react|nuxt|express|three|d3|chart|alpine|ember|backbone)\.js$/i.test(t)) return '';   // names, not files
+  if (/^~(\/|$)/.test(t)) return t;
+  if (t.startsWith('/')) return /^\/(home|root|tmp|srv|opt|mnt|data|workspace|Users)\//.test(t) ? t : '';
+  if (t.includes('/')) return /^(\.{1,2}\/)?[\w.@+-]+(\/[\w.@+-]*)+$/.test(t) ? t : '';
+  return /^[\w@+-][\w.@+-]*$/.test(t) && CHAT_PATH_EXT.test(t) ? t : '';
+}
+const chatPathSeen = new WeakSet();
+function markChatPaths(root) {
+  for (const c of root.querySelectorAll('.text-content code')) {
+    if (chatPathSeen.has(c)) continue;
+    chatPathSeen.add(c);
+    if (c.closest('pre')) continue;
+    const p = chatPathOf(c.textContent);
+    if (!p) continue;
+    c.classList.add('chat-path');
+    c.dataset.path = p;
+    c.title = 'Open in Files';
+    c.setAttribute('role', 'link');
+    c.tabIndex = 0;
+  }
+}
+async function openChatPath(given) {
+  const sess = getCurrentSession();
+  const node = sess ? (sess.nodeId || 'local') : 'local';
+  const base = ((sess && sess.workdir) || NEXMESH_HOME).replace(/\/+$/, '');
+  const full = /^(\/|~)/.test(given) ? given : base + '/' + given.replace(/^\.\//, '');
+  const prev = fbNodeId;
+  fbNodeId = node;
+  let data = null;
+  try { const res = await fetch(fbFilesUrl(full)); if (res.ok) data = await res.json(); } catch (_) { /* told below */ }
+  fbNodeId = prev;
+  if (data && data.outside) { nexusAlert('Only what is inside the home folder can be opened.'); return; }
+  if (data && data.missing) { nexusAlert('Not found: ' + given); return; }
+  if (data && !data.file && !data.error) { openFileBrowser(node, data.path || full); return; }
+  // a file (or a machine whose NexMesh cannot tell yet): its folder, with the file open
+  const path = (data && data.path) || full;
+  const cut = path.lastIndexOf('/');
+  openFileBrowser(node, cut > 0 ? path.slice(0, cut) : '/');
+  fbOpenFile(path, path.slice(cut + 1));
+}
+{
+  const box = document.getElementById('messages');
+  let later = 0;     // a streaming answer changes many times a second: look at most every 300 ms
+  new MutationObserver(() => { if (!later) later = setTimeout(() => { later = 0; markChatPaths(box); }, 300); })
+    .observe(box, { childList: true, subtree: true });
+  markChatPaths(box);
+  const go = e => {
+    const c = e.target.closest && e.target.closest('code.chat-path');
+    if (!c || (e.type === 'keydown' && e.key !== 'Enter')) return;
+    e.preventDefault();
+    openChatPath(c.dataset.path);
+  };
+  box.addEventListener('click', go);
+  box.addEventListener('keydown', go);
+}
+
 function closeFilesBrowser() {
   resetFileViewer();
   document.getElementById('files-panel').classList.remove('open');

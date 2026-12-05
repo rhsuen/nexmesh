@@ -20,9 +20,15 @@ class MkdirRequest(BaseModel):
 
 
 def list_files_impl(path: str) -> dict:
-    real = os.path.realpath(path)
-    if not inside_home(real):
+    real = os.path.realpath(os.path.expanduser(path or ""))
+    outside = not inside_home(real)
+    if outside:
         real = DEFAULT_WORKDIR
+    # a path given in a chat may be a file or gone: say so, the page then opens the file or tells
+    elif os.path.isfile(real):
+        return {"path": real, "file": True, "entries": []}
+    elif not os.path.exists(real):
+        return {"path": real, "missing": True, "entries": [], "error": "Not found"}
     try:
         entries = []
         for name in sorted(os.listdir(real)):
@@ -41,7 +47,7 @@ def list_files_impl(path: str) -> dict:
             except OSError:
                 continue
         entries.sort(key=lambda x: (x["type"] == "file", x["name"].lower()))
-        return {"path": real, "entries": entries}
+        return {"path": real, "entries": entries, **({"outside": True} if outside else {})}
     except PermissionError:
         return {"path": real, "entries": [], "error": "Permission denied"}
 
