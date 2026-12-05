@@ -45,13 +45,9 @@ NexMesh 是一個跑在 Linux 機器上的小型網頁應用程式。它可以�
     </td>
   </tr>
   <tr>
-    <td width="50%" valign="top">
-      <img src="docs/images/chat.png" alt="跟 Claude Code 的對話：它執行的指令和修改都直接顯示在對話裡"><br>
-      <b>電腦上也能用</b><br>每個指令、每處修改，即時顯示。
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/images/files.png" alt="雙窗格檔案管理：把 gpu-box 上的模型檔複製到這台機器"><br>
-      <b>跨機器的檔案</b><br>把檔案從一台機器拖到另一台。
+    <td colspan="2" valign="top">
+      <img src="docs/images/files.png" alt="gpu-box 上的對話顯示 agent 修改設定檔，旁邊是雙窗格檔案管理，正把模型檔複製到這台機器"><br>
+      <b>跨機器的檔案</b><br>agent 工作的同時，把檔案從一台機器拖到另一台。
     </td>
   </tr>
 </table>

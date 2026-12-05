@@ -52,13 +52,9 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
     </td>
   </tr>
   <tr>
-    <td width="50%" valign="top">
-      <img src="docs/images/chat.png" alt="A chat with Claude Code: the commands it ran and the edits it made, in line"><br>
-      <b>On a computer too</b><br>Every command and edit shows up as it happens.
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/images/files.png" alt="Dual-pane file manager copying a checkpoint from gpu-box to this machine"><br>
-      <b>Files across machines</b><br>Drag a file from one machine to another.
+    <td colspan="2" valign="top">
+      <img src="docs/images/files.png" alt="A chat on gpu-box where the agent edited its config, beside a dual-pane file manager copying a checkpoint to this machine"><br>
+      <b>Files across machines</b><br>Drag a file from one machine to another, while the agent works.
     </td>
   </tr>
 </table>
