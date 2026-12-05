@@ -1,6 +1,8 @@
 // Which line of an answer is read aloud: node tests/voice_line.js
 const fs = require('fs'), vm = require('vm');
-const ctx = { window: {}, document: { getElementById: () => null }, localStorage: { getItem: () => '1' }, navigator: {} };
+const store = { 'nexmesh-speak': '1' };
+const ctx = { window: {}, document: { getElementById: () => null }, navigator: {},
+  localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } } };
 vm.runInNewContext(fs.readFileSync(__dirname + '/../static/js/voice.js', 'utf8'), ctx);
 const say = ctx.window.NexusVoice.spokenLine;
 let failures = 0;
@@ -14,9 +16,19 @@ is(say('Changes:\n- a\n- b'), '', 'no mark: a list is not read');
 is(say('Edited src/app/main.py'), '', 'no mark: a file path is not read');
 is(say('x'.repeat(300)), '', 'no mark: too long to read');
 is(say(''), '', 'empty');
-is(ctx.window.NexusVoice.hint().includes('🔊'), true, 'hint asks for the mark when voice is on');
-const hint = ctx.window.NexusVoice.hint();
+const H = ctx.window.NexusVoice.hint;
+const hint = H('a');
+is(hint.includes('end your reply'), true, 'hint asks for the mark when voice is on');
+is(H('a'), hint, 'and again on the next message');
+store['nexmesh-speak'] = '0';
+const off = H('a');
+is(off.includes('off now'), true, 'turned off: the chat that was asked is told once');
+is(H('a'), '', 'then nothing');
+is(H('b'), '', 'a chat never asked is told nothing');
+store['nexmesh-speak'] = '1'; H('a'); store['nexmesh-speak'] = '0';
+is(H('a'), off, 'on and off again: told again');
 is(ctx.window.NexusVoice.strip('fix the login' + hint), 'fix the login', 'the voice note is left out of a message read back');
+is(ctx.window.NexusVoice.strip('fix the login' + off), 'fix the login', 'so is the note that it is off');
 is(ctx.window.NexusVoice.strip('plain message'), 'plain message', 'a plain message is untouched');
 
 // ── commands that move between conversations ──

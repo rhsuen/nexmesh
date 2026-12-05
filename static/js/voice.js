@@ -12,7 +12,9 @@
   const MARK = '🔊';
   const HINT = '\n\n(Voice mode: end your reply with one last line that starts with ' + MARK +
     ' and sums up the result in one short spoken sentence, in my language, with no code, paths or file names.)';
+  const OFF = '\n\n(Voice mode is off now: no ' + MARK + ' line at the end any more.)';
   const FLAG = 'nexmesh-speak';
+  const ASKED = 'nexmesh-voice-asked';     // chats whose last message asked for the spoken line
 
   // The line to read aloud: the last one that starts with the mark; failing that, the last short
   // plain paragraph (never code or a list); '' when there is nothing fit to say.
@@ -30,7 +32,18 @@
     return last.length > 0 && last.length <= 220 && !/[:：]$/.test(last) && !/[\/\\]\w+\.\w+/.test(last) ? last : '';
   }
   // the note is not part of what was said: leave it out when a conversation is read back
-  const strip = t => String(t || '').replace(/\n*\(Voice mode: end your reply[^)]*\)\s*$/, '');
+  const strip = t => String(t || '').replace(/\n*\(Voice mode(: end your reply| is off now)[^)]*\)\s*$/, '');
+  // What to add to a message sent in this chat: the request while voice is on; once it is off, a single
+  // "no longer" to that chat, since the agent still sees the earlier requests in the conversation.
+  function hint(chat) {
+    let asked = [];
+    try { asked = JSON.parse(localStorage.getItem(ASKED) || '[]'); } catch (_) { /* start afresh */ }
+    const on = localStorage.getItem(FLAG) === '1', had = asked.includes(chat);
+    const keep = list => { try { localStorage.setItem(ASKED, JSON.stringify(list.slice(-200))); } catch (_) { /* full */ } };
+    if (on) { if (!had) keep([...asked, chat]); return HINT; }
+    if (had) { keep(asked.filter(x => x !== chat)); return OFF; }
+    return '';
+  }
   // ── Moving between conversations by voice (only in voice mode) ──
   // What was said, if it is a whole-sentence command: {kind: 'prev'|'new'|'list'|'pick'|'goto', arg}; else null.
   // Matching the whole sentence keeps ordinary talk with the agent from being taken for a command.
@@ -66,7 +79,7 @@
     }).filter(r => r.score >= 0.34).sort((x, y) => y.score - x.score);
   }
   const cjk = t => /[぀-ヿ㐀-鿿]/.test(t);
-  window.NexusVoice = { spokenLine, strip, parseNav, rank, likeness, hint: () => (localStorage.getItem(FLAG) === '1' ? HINT : ''), MARK };
+  window.NexusVoice = { spokenLine, strip, parseNav, rank, likeness, hint, MARK };
 
   const prompt = document.getElementById('prompt');
   const mic = document.getElementById('mic-btn');

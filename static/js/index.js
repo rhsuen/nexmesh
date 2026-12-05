@@ -2530,7 +2530,7 @@ async function send() {
       keepalive: !pictures.length,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        message: msg + (window.NexusVoice ? window.NexusVoice.hint() : ''),   // voice mode asks for a spoken summary
+        message: msg + (window.NexusVoice ? window.NexusVoice.hint(myLocalId) : ''),   // voice mode asks for a spoken summary
         workdir: workdirEl.value,
         session_id: sessionId,
         node_id: curSess ? (curSess.nodeId || "local") : "local",
