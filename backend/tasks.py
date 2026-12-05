@@ -7,7 +7,7 @@ from typing import Optional
 import httpx
 from pydantic import BaseModel
 from backend import acp
-from backend.push import describe
+from backend.push import asks_user, describe, describe_ask, first_to_ask
 
 
 class ChatRequest(BaseModel):
@@ -51,10 +51,18 @@ async def run_task(
     result_text = ""
     failure = ""
 
+    cwd = workdir if os.path.isdir(workdir) else default_workdir
+
     async def push(data: str):
         await task_push(r, task_id, data)
-
-    cwd = workdir if os.path.isdir(workdir) else default_workdir
+        if '"request_id"' in data:          # the agent waits for a yes or an answer: tell the phone
+            try:
+                ev = json.loads(data)
+            except ValueError:
+                return
+            if asks_user(ev) and await first_to_ask(r, task_id, ev["request_id"]):
+                title, body = describe_ask(cwd, socket.gethostname(), ev)
+                asyncio.create_task(send_push_notification(title, body, f"ask-{task_id}"))
     chosen = dict(options or {})
     if model:
         chosen["model"] = model

@@ -55,7 +55,10 @@ from backend.redis_client import (
     task_set_status,
 )
 from backend.push import (
+    asks_user,
     describe as describe_push,
+    describe_ask,
+    first_to_ask,
     ensure_vapid_keys,
     first_to_tell,
     get_vapid_public_key,
@@ -578,6 +581,9 @@ async def stream_task(task_id: str):
                                             result_text = block["text"][:100]
                                 if ev.get("type") == "error":
                                     failure = str(ev.get("message") or "error")
+                                if asks_user(ev) and await first_to_ask(r, task_id, ev["request_id"]):
+                                    title, body = describe_ask(project_dir, node.get("name", ""), ev)
+                                    asyncio.create_task(send_push_notification(title, body, f"ask-{task_id}"))
                                 if ev.get("type") == "done":
                                     if await first_to_tell(r, task_id):
                                         title, body = describe_push(project_dir, node.get("name", ""), result_text, failure)

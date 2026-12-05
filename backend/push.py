@@ -128,6 +128,28 @@ def describe(project_dir: str, machine: str, text: str = "", failure: str = "") 
     return title, (text or "").strip()[:140] or "Task finished"
 
 
+def describe_ask(project_dir: str, machine: str, ev: dict) -> tuple:
+    """(title, body) when the agent stops to wait for the user: a permission to grant, or a question."""
+    project = os.path.basename((project_dir or "").rstrip("/")) or "NexMesh"
+    title = f"{project} · {machine}" if machine else project
+    if ev.get("type") == "elicitation":
+        return title, ("Has a question for you: " + str(ev.get("message") or "").strip())[:140].rstrip(": ")
+    inp = ev.get("input") if isinstance(ev.get("input"), dict) else {}
+    what = str(inp.get("command") or inp.get("file_path") or inp.get("path") or ev.get("title") or "").strip()
+    tool = str(ev.get("tool") or "a tool")
+    return title, (f"Needs your OK to run {tool}" + (f": {what}" if what and what != tool else ""))[:140]
+
+
+def asks_user(ev: dict) -> bool:
+    """An event that leaves the agent waiting on the user."""
+    return isinstance(ev, dict) and ev.get("type") in ("permission", "elicitation") and bool(ev.get("request_id"))
+
+
+async def first_to_ask(r, task_id: str, request_id: str) -> bool:
+    """True once per question, however many streams of the task see it."""
+    return bool(await r.set(f"nexus:task:{task_id}:asked:{request_id}", "1", nx=True, ex=3600))
+
+
 async def first_to_tell(r, task_id: str) -> bool:
     """True for the first caller of a task, False for the rest. A finished task is seen on every stream
     open for it (the page, the service worker, a reconnect), and each would otherwise send its own."""

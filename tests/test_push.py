@@ -151,3 +151,65 @@ def test_a_task_is_announced_once_however_many_streams_see_it_finish():
     first, other = asyncio.run(go())
     assert first.count(True) == 1 and first.count(False) == 4       # five streams, one notification
     assert other is True                                              # another task is not held back
+
+
+def test_describe_a_question():
+    perm = {"type": "permission", "request_id": "r1", "tool": "Bash", "input": {"command": "git push"}}
+    assert push.describe_ask("/home/me/api", "gpu-box", perm) == ("api · gpu-box", "Needs your OK to run Bash: git push")
+    assert push.describe_ask("/home/me/api", "", {"type": "permission", "request_id": "r", "tool": "Edit",
+                                                   "input": {"file_path": "/a/b.py"}})[1] == "Needs your OK to run Edit: /a/b.py"
+    assert push.describe_ask("/x", "m", {"type": "permission", "request_id": "r"})[1] == "Needs your OK to run a tool"
+    ask = {"type": "elicitation", "request_id": "r2", "message": "Which database?"}
+    assert push.describe_ask("/x", "m", ask)[1] == "Has a question for you: Which database?"
+    assert push.describe_ask("/x", "m", {"type": "elicitation", "request_id": "r"})[1] == "Has a question for you"
+    assert len(push.describe_ask("/x", "m", {**perm, "input": {"command": "y" * 500}})[1]) == 140
+    assert push.asks_user(perm) and push.asks_user(ask)
+    assert not push.asks_user({"type": "permission"}) and not push.asks_user({"type": "done"}) and not push.asks_user(None)
+
+
+def test_a_question_is_announced_once_and_while_the_turn_waits(monkeypatch, tmp_path):
+    import os
+    import redis.asyncio as aioredis
+    from backend import tasks
+
+    sent, streamed = [], []
+
+    async def turn(provider, message, cwd, sid, chosen, task_id, push_event, register, images, context):
+        ev = json.dumps({"type": "permission", "request_id": "q1", "tool": "Bash", "input": {"command": "rm -rf build"}})
+        await push_event(ev)
+        await push_event(ev)                                     # seen again: still one notification
+        await asyncio.sleep(0.05)
+        assert [t for _, _, t in sent] == ["ask-t-ask"]          # told while it waits, not at the end
+        await push_event(json.dumps({"type": "text_delta", "index": 0, "text": "ok"}))
+        return "ok", "", True
+
+    monkeypatch.setattr(tasks.acp, "run_turn", turn)
+
+    async def go():
+        r = aioredis.from_url(os.environ["NEXMESH_REDIS_URL"], decode_responses=True)
+        await r.delete("nexus:task:t-ask:asked:q1", "nexus:task:t-ask:notified")
+
+        async def get_redis():
+            return r
+
+        async def task_push(_r, _t, data):
+            streamed.append(data)
+
+        async def status(*_a):
+            return "running"
+
+        async def notify(title, body, tag):
+            sent.append((title, body, tag))
+
+        try:
+            await tasks.run_task("t-ask", "hi", str(tmp_path), "", "claude", get_redis=get_redis, task_push=task_push,
+                                 task_get_status=status, task_set_status=status, send_push_notification=notify,
+                                 processes={}, default_workdir=str(tmp_path))
+        finally:
+            await r.delete("nexus:task:t-ask:asked:q1", "nexus:task:t-ask:notified")
+            await r.aclose()
+
+    asyncio.run(go())
+    assert sent[0][1] == "Needs your OK to run Bash: rm -rf build" and sent[0][0].startswith(tmp_path.name)
+    assert [t for _, _, t in sent] == ["ask-t-ask", "task-t-ask"]    # the question, then the end of the turn
+    assert sum('"permission"' in s for s in streamed) == 2           # the page still gets every event
