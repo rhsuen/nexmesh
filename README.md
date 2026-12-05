@@ -36,8 +36,10 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
   undo changes, and switch branches.
 - **More machines.** Add another computer with one line (the page gives it to you), then pick
   it from the same page.
+- **How each machine is doing.** Processor, memory, disk and temperature of every machine in
+  one window.
 - **On your phone.** A layout for small screens; install it as an app, and get a notification
-  when a task finishes.
+  when a task finishes (needs an https address, such as the one `tailscale serve` gives).
 - **Voice.** Speak your message and hear a one-line summary of the answer.
 
 ## A look around
@@ -69,8 +71,8 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
       <b>On your phone</b><br>Pick up any chat, on any machine, from anywhere.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/dark.png" alt="The chat view in dark mode"><br>
-      <b>Dark mode</b><br>Follows your system, or choose it yourself.
+      <img src="docs/images/dashboard.png" alt="The Machines window: processor, memory, disk and GPU of three machines"><br>
+      <b>Every machine at a glance</b><br>Processor, memory, disk and temperature, side by side.
     </td>
   </tr>
 </table>
