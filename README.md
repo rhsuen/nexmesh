@@ -38,6 +38,7 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
   it from the same page.
 - **On your phone.** A layout for small screens; install it as an app, and get a notification
   when a task finishes.
+- **Voice.** Speak your message and hear a one-line summary of the answer.
 
 ## A look around
 

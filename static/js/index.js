@@ -338,7 +338,7 @@ function _historyToMessages(apiMsgs, nodeId) {
   const pics = list => (list || []).map(im => im && im.src && !/^https?:|^\/api\/proxy\//.test(im.src) && nodeId !== 'local' ? { ...im, src: `/api/proxy/${nodeId}${im.src}` } : im);
   for (const msg of apiMsgs) {
     if (msg.role === 'user') {
-      result.push({ role: 'user', text: msg.text || '' });
+      result.push({ role: 'user', text: window.NexusVoice ? window.NexusVoice.strip(msg.text || '') : (msg.text || '') });
     } else if (msg.role === 'assistant') {
       result.push({ role: 'assistant', blocks: (msg.blocks || []).map(b => {
         if (b.type === 'text') return { type: 'text', text: b.text || '' };
@@ -2094,6 +2094,7 @@ async function streamTask(taskId, bubble, localId) {
     const shouldClear = taskDone || ss.userStopped;
     ss.userStopped = false;
     setRunning(localId, false);
+    if (taskDone) window.dispatchEvent(new CustomEvent('nexmesh-turn-done', { detail: { bubble, text: rawText, current: localId === currentLocalId } }));
     const s = sessions.find(x => x.id === localId);
     if (currentAssistantMsg.blocks.length > 0 && s && !resuming) {
       s.messages = s.messages || [];
@@ -2460,6 +2461,11 @@ async function send() {
   if (!msg) return;
   if (running()) return;
 
+  if (window.NexusVoice && !hasImages && window.NexusVoice.navigate(msg)) {   // voice mode: "go to the previous chat"
+    promptEl.value = "";
+    promptEl.style.height = "auto";
+    return;
+  }
   if (typeof tryLocalCommand === "function" && tryLocalCommand(msg)) {
     promptEl.value = "";
     promptEl.style.height = "auto";
@@ -2524,7 +2530,7 @@ async function send() {
       keepalive: !pictures.length,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        message: msg,
+        message: msg + (window.NexusVoice ? window.NexusVoice.hint() : ''),   // voice mode asks for a spoken summary
         workdir: workdirEl.value,
         session_id: sessionId,
         node_id: curSess ? (curSess.nodeId || "local") : "local",

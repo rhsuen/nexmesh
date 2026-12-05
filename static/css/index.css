@@ -1073,6 +1073,15 @@ pre:has(> .code-copy-btn) { position: relative; }
 .attach-thumb button { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; border-radius: 50%; border: none; background: rgba(0,0,0,.6); color: #fff; font-size: 15px; line-height: 1; cursor: pointer; }
 #attach-btn { flex: none; width: 36px; height: 36px; border-radius: 50%; border: none; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; align-self: flex-end; }
 #attach-btn:hover { color: var(--text); background: var(--accent-sub); }
+#voice-tools { flex: none; display: inline-flex; align-self: flex-end; }
+.voice-btn { width: 36px; height: 36px; border-radius: 50%; border: none; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.voice-btn[hidden] { display: none; }
+.voice-btn:hover { color: var(--text); background: var(--accent-sub); }
+.voice-btn.on { color: var(--accent); background: var(--accent-sub); }
+.voice-btn.sending { color: #fff; background: var(--accent); animation: voice-pulse .6s ease-in-out infinite; }
+.voice-btn.live { color: #fff; background: var(--red); animation: voice-pulse 1.2s ease-in-out infinite; }
+@keyframes voice-pulse { 50% { opacity: .65; } }
+.speak-line { color: var(--muted); font-style: italic; }
 .msg-image { display: block; max-width: 220px; max-height: 220px; margin-top: 8px; border-radius: 10px; }
 
 /* Tool results and diffs */
@@ -1210,11 +1219,12 @@ pre:has(> .code-copy-btn) { position: relative; }
   /* like Claude's app: the text on top, then one row with the attach button on the left and
      the model and the send button on the right */
   #composer-row {
-    display: grid; grid-template-columns: auto 1fr auto auto; grid-template-areas: "text text text text" "attach . model send";
+    display: grid; grid-template-columns: auto 1fr auto auto; grid-template-areas: "text text text text" "attach voice model send";
     align-items: center; gap: 0 4px; padding: 4px 6px 6px 6px; border-radius: 24px;
   }
   #prompt { grid-area: text; padding: 8px 10px 6px; }
   #attach-btn { grid-area: attach; }
+  #voice-tools { grid-area: voice; justify-self: start; }
   #model-chip { grid-area: model; justify-self: end; }
   #send-btn { grid-area: send; }
   #prompt { background: none; border: none; border-radius: 0; min-height: 26px; max-height: 160px; font-size: 16px; line-height: 1.5; }
