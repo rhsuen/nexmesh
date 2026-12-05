@@ -547,7 +547,7 @@ pre:has(> .code-copy-btn) { position: relative; }
   position: fixed; top: var(--terminal-viewport-top, 0px); left: 0; right: 0;
   height: var(--terminal-viewport-height, 100dvh);
   background: var(--term-bg); display: flex; flex-direction: column;
-  z-index: 20; transform: translateY(100%); transition: transform .25s ease;
+  z-index: 20; transform: translateY(100%);
 }
 #terminal-panel.open { transform: translateY(0); }
 #terminal-header-bar {
@@ -579,7 +579,7 @@ pre:has(> .code-copy-btn) { position: relative; }
 /* ── Files ── */
 #files-panel {
   position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column;
-  z-index: 20; transform: translateY(100%); transition: transform .25s ease;
+  z-index: 20; transform: translateY(100%);
 }
 #files-panel.open { transform: translateY(0); }
 #files-header-bar { padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--border2); display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
@@ -718,7 +718,6 @@ pre:has(> .code-copy-btn) { position: relative; }
   font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5; word-break: break-all; user-select: all;
 }
 .add-machine-cmd .perm-btn { flex-shrink: 0; min-width: 76px; }
-.add-machine-needs { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .add-machine-status { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 14px; color: var(--muted); }
 .add-machine-status.joined { color: var(--green); font-weight: 600; }
 .add-machine-spin { width: 12px; height: 12px; border: 2px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: add-machine-spin 1s linear infinite; }
@@ -941,7 +940,7 @@ pre:has(> .code-copy-btn) { position: relative; }
 }
 
 /* ── Changes panel: what changed in this folder, review it, commit it ── */
-#changes-panel { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; z-index: 20; transform: translateY(100%); transition: transform .25s ease; }
+#changes-panel { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; z-index: 20; transform: translateY(100%); }
 #changes-panel.open { transform: translateY(0); }
 #changes-resize { display: none; }
 #changes-header { padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--border2); display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
@@ -1418,10 +1417,8 @@ pre:has(> .code-copy-btn) { position: relative; }
 .nx-dialog-btn.primary.danger { background: var(--red); border-color: var(--red); }
 .nx-dialog-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @keyframes nx-fade { from { opacity: 0; } to { opacity: 1; } }
-/* phones: a sheet along the bottom, with buttons a thumb can hit */
+/* phones: still centred, with buttons a thumb can hit */
 @media (hover: none), (pointer: coarse) {
-  .nx-dialog-back { align-items: flex-end; padding: 0; }
-  .nx-dialog { width: 100%; border-radius: 12px 12px 0 0; padding: 20px 18px calc(16px + env(safe-area-inset-bottom, 0px)); }
   .nx-dialog-actions { flex-direction: column-reverse; }
   .nx-dialog-btn { padding: 13px 16px; font-size: 15px; }
 }

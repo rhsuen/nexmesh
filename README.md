@@ -46,33 +46,19 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
 
 <table>
   <tr>
-    <td width="50%" valign="top">
-      <img src="docs/images/chat.png" alt="A chat with Claude Code: the commands it ran and the edits it made, in line"><br>
-      <b>Chat with any agent</b><br>Every command and edit shows up as it happens.
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/images/changes.png" alt="The Changes panel listing two changed files, ready to commit"><br>
-      <b>Review and commit</b><br>Read the diff, pick the files, commit.
+    <td colspan="2" valign="top">
+      <img src="docs/images/phones.png" alt="NexMesh on a phone: a chat on gpu-box, the Changes panel ready to commit, and the health of three machines"><br>
+      <b>On your phone</b><br>Follow a task on any machine, commit the result, and check every machine's health, from anywhere.
     </td>
   </tr>
   <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/chat.png" alt="A chat with Claude Code: the commands it ran and the edits it made, in line"><br>
+      <b>On a computer too</b><br>Every command and edit shows up as it happens.
+    </td>
     <td width="50%" valign="top">
       <img src="docs/images/files.png" alt="Dual-pane file manager copying a checkpoint from gpu-box to this machine"><br>
       <b>Files across machines</b><br>Drag a file from one machine to another.
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/images/add-machine.png" alt="The Add a machine dialog with the one-line install command"><br>
-      <b>Add a machine</b><br>One line on the other computer, and it joins.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/images/phones.png" alt="NexMesh on a phone: the project list and a chat on gpu-box"><br>
-      <b>On your phone</b><br>Pick up any chat, on any machine, from anywhere.
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/images/dashboard.png" alt="The Machines window: processor, memory, disk and GPU of three machines"><br>
-      <b>Every machine at a glance</b><br>Processor, memory, disk and temperature, side by side.
     </td>
   </tr>
 </table>

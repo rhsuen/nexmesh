@@ -41,9 +41,7 @@
     title.id = 'add-machine-title';
     box.appendChild(title);
 
-    box.appendChild(el('p', 'add-machine-text',
-      'On the other computer, run this as the user NexMesh should work as there. ' +
-      'It installs what it needs and joins this NexMesh.'));
+    box.appendChild(el('p', 'add-machine-text', 'Run this on the other computer:'));
 
     const cmdRow = el('div', 'add-machine-cmd');
     const cmd = el('code', '', installLine());
@@ -55,14 +53,6 @@
     }));
     cmdRow.append(cmd, copy);
     box.appendChild(cmdRow);
-
-    const needs = el('ul', 'add-machine-needs');
-    for (const t of [
-      'Linux with systemd (Ubuntu, Debian, …)',
-      'Tailscale: installed for you if it is missing. Sign in with the same account as this computer',
-      'The coding tools you want to use there (claude, codex, …), or install them later',
-    ]) needs.appendChild(el('li', '', t));
-    box.appendChild(needs);
 
     const status = el('div', 'add-machine-status');
     status.setAttribute('role', 'status');

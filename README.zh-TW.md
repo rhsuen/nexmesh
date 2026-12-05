@@ -39,33 +39,19 @@ NexMesh 是一個跑在 Linux 機器上的小型網頁應用程式。它可以�
 
 <table>
   <tr>
-    <td width="50%" valign="top">
-      <img src="docs/images/chat.png" alt="跟 Claude Code 的對話：它執行的指令和修改都直接顯示在對話裡"><br>
-      <b>跟任何 agent 對話</b><br>每個指令、每處修改，即時顯示。
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/images/changes.png" alt="Changes 面板列出兩個已修改的檔案，可以直接 commit"><br>
-      <b>檢查並 commit</b><br>看 diff、選檔案、commit。
+    <td colspan="2" valign="top">
+      <img src="docs/images/phones.png" alt="手機上的 NexMesh：gpu-box 上的對話、準備 commit 的 Changes 面板，以及三台機器的健康狀況"><br>
+      <b>在手機上</b><br>隨時隨地看任何機器上的任務、commit 結果、查看每台機器的狀況。
     </td>
   </tr>
   <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/chat.png" alt="跟 Claude Code 的對話：它執行的指令和修改都直接顯示在對話裡"><br>
+      <b>電腦上也能用</b><br>每個指令、每處修改，即時顯示。
+    </td>
     <td width="50%" valign="top">
       <img src="docs/images/files.png" alt="雙窗格檔案管理：把 gpu-box 上的模型檔複製到這台機器"><br>
       <b>跨機器的檔案</b><br>把檔案從一台機器拖到另一台。
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/images/add-machine.png" alt="「Add a machine」對話框，顯示一行安裝指令"><br>
-      <b>加入一台機器</b><br>在另一台電腦執行一行指令就加入。
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/images/phones.png" alt="手機上的 NexMesh：專案清單，以及 gpu-box 上的對話"><br>
-      <b>在手機上</b><br>隨時隨地接續任何機器上的對話。
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/images/dashboard.png" alt="Machines 視窗：三台機器的處理器、記憶體、硬碟和 GPU"><br>
-      <b>一眼看到每台機器</b><br>處理器、記憶體、硬碟和溫度，並排比較。
     </td>
   </tr>
 </table>
