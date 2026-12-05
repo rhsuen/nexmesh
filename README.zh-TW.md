@@ -13,7 +13,7 @@
 用任何瀏覽器（包括手機）操作你自己機器上的程式開發 agent。
 
 NexMesh 是一個跑在 Linux 機器上的小型網頁應用程式。它可以操作你在那台機器上已經在用的 agent CLI
-（Claude Code、Codex、OpenCode、Gemini CLI 和 Antigravity），讓你在同一個地方跟它們對話、看它們在做什麼、
+（Claude Code、Codex、OpenCode 和 Antigravity），讓你在同一個地方跟它們對話、看它們在做什麼、
 回答它們的問題，並查看它們改了哪些檔案。其他機器也可以加入，一個頁面就能操作所有機器。
 
 這是個人工具：它以你的身分執行，用的是你的 shell 和你在各 agent 的登入。誰能打開它由
@@ -71,7 +71,7 @@ NexMesh 是一個跑在 Linux 機器上的小型網頁應用程式。它可以�
 ## 架構
 
 ```
- 瀏覽器 ──Tailscale──▶ hub（main.py）──ACP──▶ claude / codex / opencode / gemini / agy
+ 瀏覽器 ──Tailscale──▶ hub（main.py）──ACP──▶ claude / codex / opencode / agy
                           │
                           └──Tailscale──▶ 另一台機器上的 agent ──ACP──▶ 那台機器的 agent CLI
 ```
@@ -80,16 +80,16 @@ NexMesh 是一個跑在 Linux 機器上的小型網頁應用程式。它可以�
   用 SQLite 存自己的紀錄。
 - **Agent**（`agent/`）：在另一台機器上跑同一套程式，但沒有網頁。它會向 hub 註冊，hub 再把請求轉給它。
 - **ACP 轉接器**：NexMesh 透過 [Agent Client Protocol](https://agentclientprotocol.com)（ACP）
-  跟各家 CLI 溝通。OpenCode、Gemini CLI 和 Antigravity 本身就支援；Claude Code 和 Codex 需要一個轉接器，
+  跟各家 CLI 溝通。OpenCode 和 Antigravity 本身就支援；Claude Code 和 Codex 需要一個轉接器，
   也就是一個 Node.js 小程式。安裝腳本會把轉接器和一份私有的 Node.js 22 放在 NexMesh 的資料夾裡。
 
 ## 需求
 
 - 有 systemd 的 Linux（Ubuntu、Debian 等），x86-64 或 ARM64
 - hub 機器和每一台要打開 NexMesh 的裝置，都要有 Tailscale
-- 至少一個 agent CLI：`claude`、`codex`、`opencode`、`gemini` 或 `agy`
+- 至少一個 agent CLI：`claude`、`codex`、`opencode` 或 `agy`（Antigravity，Google 用來取代 Gemini CLI 的新 CLI）
 - 磁碟空間：Claude Code 的轉接器約 600 MB，Codex 的約 450 MB，各自附帶一份完整的 CLI。
-  要裝哪些由你選；OpenCode、Gemini 和 Antigravity 不需要轉接器
+  要裝哪些由你選；OpenCode 和 Antigravity 不需要轉接器
 
 Node.js 22 會自動幫你裝好。在 Debian 和 Ubuntu 上，缺少 Python 3.10 以上、git 或 Redis 時，安裝程式也會詢問後幫你裝；
 其他發行版則會告訴你要先裝哪些。

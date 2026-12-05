@@ -212,7 +212,7 @@ function sessionSource(sess) {
 function sessionProvider(sess) {
   return (sess && sess.provider) || 'claude';
 }
-const PROVIDER_LABELS = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini', antigravity: 'Antigravity' };
+const PROVIDER_LABELS = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity' };
 function providerLabel(provider) {
   return PROVIDER_LABELS[provider] || 'Claude';
 }

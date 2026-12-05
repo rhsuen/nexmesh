@@ -20,7 +20,7 @@ import uuid
 from typing import Awaitable, Callable, Optional, Tuple
 
 from backend.config import (
-    ACP_ADAPTER, ACP_CODEX_ADAPTER, ACP_NODE, AGY_BIN, CLAUDE_BIN, CODEX_BIN, DATA_DIR, GEMINI_BIN, HOME, OPENCODE_BIN,
+    ACP_ADAPTER, ACP_CODEX_ADAPTER, ACP_NODE, AGY_BIN, CLAUDE_BIN, CODEX_BIN, DATA_DIR, HOME, OPENCODE_BIN,
     USE_ACP)
 
 
@@ -81,7 +81,7 @@ class Agent:
         self.login = login or []   # the CLI command that signs in, to run in a terminal
         # The login command only prints a link (and a code to paste back, or a code to type on the
         # page), so the page can run it for you: see login_start. Menus that need arrow keys
-        # (gemini, opencode) stay in the terminal.
+        # (opencode) stay in the terminal.
         self.web_login = web_login and bool(self.login)
         self._argv = argv
         self.env = env or {}
@@ -112,11 +112,9 @@ AGENTS = {
     "opencode": Agent(
         "opencode", "OpenCode", "OpenCode through ACP: any model it has configured.",
         lambda: [OPENCODE_BIN, "acp"], needs_node=False, login=[OPENCODE_BIN, "auth", "login"]),
-    "gemini": Agent(
-        "gemini", "Gemini", "Gemini CLI through ACP.",
-        lambda: [GEMINI_BIN, "--acp"], needs_node=False, login=[GEMINI_BIN]),
-    # Google's Antigravity CLI has its own ACP server (`agy acp`). `agy acp --login` signs in with
-    # Google in a terminal and exits; the server then reuses those credentials.
+    # Google's Antigravity CLI, which replaced Gemini CLI, has its own ACP server (`agy acp`).
+    # `agy acp --login` signs in with Google in a terminal and exits; the server then reuses those
+    # credentials.
     "antigravity": Agent(
         "antigravity", "Antigravity", "Google's Antigravity CLI through ACP.",
         lambda: [AGY_BIN, "acp"], needs_node=False, login=[AGY_BIN, "acp", "--login"], web_login=True),

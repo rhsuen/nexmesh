@@ -13,7 +13,7 @@
 Use the coding agents on your own machines from any browser, your phone included.
 
 NexMesh is a small web app you run on a Linux machine. It works with the agent CLIs you already
-use there (Claude Code, Codex, OpenCode, Gemini CLI and Antigravity), and gives you one place to
+use there (Claude Code, Codex, OpenCode and Antigravity), and gives you one place to
 chat with them, watch what they do, answer their questions, and look at the files they change. Other
 machines can join, so one page reaches all of them.
 
@@ -78,7 +78,7 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
 ## How it works
 
 ```
- browser ──Tailscale──▶ hub (main.py) ──ACP──▶ claude / codex / opencode / gemini / agy
+ browser ──Tailscale──▶ hub (main.py) ──ACP──▶ claude / codex / opencode / agy
                           │
                           └──Tailscale──▶ agent on another machine ──ACP──▶ its agents
 ```
@@ -88,8 +88,8 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
 - **Agent** (`agent/`): the same code on another machine, without the web page. It
   registers with the hub, which forwards requests to it.
 - **ACP adapters**: NexMesh talks to each CLI through the
-  [Agent Client Protocol](https://agentclientprotocol.com) (ACP). OpenCode, Gemini CLI and
-  Antigravity speak it themselves; Claude Code and Codex need an adapter, a small
+  [Agent Client Protocol](https://agentclientprotocol.com) (ACP). OpenCode and Antigravity
+  speak it themselves; Claude Code and Codex need an adapter, a small
   Node.js program. The install script puts the adapters and a private Node.js 22 in NexMesh's
   data folder.
 
@@ -97,9 +97,10 @@ it is decided by [Tailscale](https://tailscale.com), not by a password.
 
 - Linux with systemd (Ubuntu, Debian and others), x86-64 or ARM64
 - Tailscale on the hub and on every device you open NexMesh from
-- At least one agent CLI: `claude`, `codex`, `opencode`, `gemini` or `agy`
+- At least one agent CLI: `claude`, `codex`, `opencode` or `agy` (Antigravity,
+  Google's CLI that replaced Gemini CLI)
 - Disk: about 600 MB for the Claude Code adapter and 450 MB for the Codex one, which each bring
-  their own copy of the CLI. You choose which to install; OpenCode, Gemini and Antigravity need none
+  their own copy of the CLI. You choose which to install; OpenCode and Antigravity need none
 
 Node.js 22 is set up for you. On Debian and Ubuntu, the installer also offers to install
 Python 3.10+, git and Redis if they are missing; elsewhere it tells you what to install.

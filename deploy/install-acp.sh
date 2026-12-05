@@ -2,7 +2,7 @@
 # Install the ACP adapters NexMesh needs, and the Node.js 22 they run on.
 #   ADAPTERS="claude codex" deploy/install-acp.sh [target-dir]
 # ADAPTERS: which to have, of claude and codex (default: both). Any other installed one is removed;
-# "none" removes them all. OpenCode, Gemini and Antigravity speak ACP themselves and need none.
+# "none" removes them all. OpenCode and Antigravity speak ACP themselves and need none.
 # Hub default target:   ~/.local/share/nexmesh/acp  (the installer passes its own data folder)
 # Agent default target: ~/.config/nexmesh-agent/acp  (run it with AGENT=1)
 #

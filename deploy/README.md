@@ -8,7 +8,7 @@ The hub is one Python process (`main.py`) plus Redis. Remote machines run the ag
 - Linux with Python 3.10+, `redis-server`, and Node.js/npm (for the ACP adapters)
 - Tailscale, signed in, on the hub and on every device you use NexMesh from
 - The tools you want to drive, already signed in: `claude`, `codex`, and optionally
-  `opencode`, `gemini` or `agy` (Antigravity)
+  `opencode` or `agy` (Antigravity)
 
 ## Install
 

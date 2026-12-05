@@ -13,7 +13,7 @@ Settings (environment):
     AGENT_PORT         port to listen on (default: 8001)
     AGENT_TOKEN        token the hub must send (default: made up once and kept)
     AGENT_DATA_DIR     the agent's own files (default: ~/.config/nexmesh-agent)
-    DEFAULT_WORKDIR, CLAUDE_BIN, CODEX_BIN, OPENCODE_BIN, GEMINI_BIN, AGY_BIN
+    DEFAULT_WORKDIR, CLAUDE_BIN, CODEX_BIN, OPENCODE_BIN, AGY_BIN
                        the same as the hub's NEXMESH_* settings (backend/config.py)
 """
 import os
@@ -27,7 +27,6 @@ _SETTINGS = {
     "CLAUDE_BIN": "NEXMESH_CLAUDE_BIN",
     "CODEX_BIN": "NEXMESH_CODEX_BIN",
     "OPENCODE_BIN": "NEXMESH_OPENCODE_BIN",
-    "GEMINI_BIN": "NEXMESH_GEMINI_BIN",
     "AGY_BIN": "NEXMESH_AGY_BIN",
 }
 for _old, _new in _SETTINGS.items():

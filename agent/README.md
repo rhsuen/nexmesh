@@ -56,7 +56,7 @@ agent 第一次啟動時會產生一組 token，存在 `~/.config/nexmesh-agent/
 聊天、舊對話列表、歷史、模型與設定選項全部透過 ACP（Agent Client Protocol）取得。
 
 1. 執行 `./install-acp.sh` 安裝轉接器。
-2. 要用哪個引擎，就要先安裝並登入那個 CLI（`claude`、`codex`，或 `opencode`、`gemini`、`agy`（Antigravity））。Claude、Codex、Antigravity 也可以在 NexMesh 網頁上直接登入。
+2. 要用哪個引擎，就要先安裝並登入那個 CLI（`claude`、`codex`，或 `opencode`、`agy`（Antigravity））。Claude、Codex、Antigravity 也可以在 NexMesh 網頁上直接登入。
 
 沒有安裝的引擎不會出現在選單裡。
 

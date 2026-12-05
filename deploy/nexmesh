@@ -98,7 +98,7 @@ print(n[0].get("status", "?") if n else "missing")' "$(url)" 2>/dev/null || echo
 
   echo "${B}Agents${N}"
   local tool path found=0
-  for tool in claude codex opencode gemini agy; do
+  for tool in claude codex opencode agy; do
     path=$(command -v "$tool" 2>/dev/null || { [ -x "$HOME/.local/bin/$tool" ] && echo "$HOME/.local/bin/$tool"; } || true)
     if [ -n "$path" ]; then good "$tool: $path"; found=1; else note "$tool: not installed"; fi
   done
@@ -260,7 +260,7 @@ adapters() {
         *) echo "  $n: not installed (nexmesh adapters add $n)" ;;
       esac
     done
-    echo "  OpenCode, Gemini and Antigravity need no adapter."
+    echo "  OpenCode and Antigravity need no adapter."
     return 0
   fi
   case "$action" in add|remove) ;; *) die "Use: nexmesh adapters add|remove claude|codex" ;; esac

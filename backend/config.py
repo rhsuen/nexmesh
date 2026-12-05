@@ -15,7 +15,6 @@ Environment variables:
     NEXMESH_ACP_SUGGESTIONS       1 = let the agent predict your next message (one extra model request per turn)
     NEXMESH_CODEX_BIN             path to the codex CLI (used for its login command)
     NEXMESH_OPENCODE_BIN          path to the opencode CLI
-    NEXMESH_GEMINI_BIN            path to the gemini CLI
     NEXMESH_AGY_BIN               path to the Antigravity CLI (agy)
     NEXMESH_USE_ACP               set to 0 to turn the ACP adapters off
     NEXMESH_VAPID_SUBJECT         contact for push services: mailto:you@example.com, or https://example.com (no path)
@@ -91,5 +90,4 @@ OPENCODE_BIN = _find_bin("opencode", "NEXMESH_OPENCODE_BIN")
 if not os.path.exists(OPENCODE_BIN):
     _oc = os.path.join(HOME, ".opencode", "bin", "opencode")
     OPENCODE_BIN = _oc if os.path.exists(_oc) else OPENCODE_BIN
-GEMINI_BIN = _find_bin("gemini", "NEXMESH_GEMINI_BIN")
 AGY_BIN = _find_bin("agy", "NEXMESH_AGY_BIN")   # Antigravity CLI; its installer puts it in ~/.local/bin

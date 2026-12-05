@@ -16,7 +16,7 @@
 #          --role hub set this machine up as a hub without asking
 #          --adapters claude,codex | claude | codex | none
 #                     which ACP adapters to install (Claude Code and Codex need one, about 400 MB
-#                     each; OpenCode, Gemini and Antigravity need none). Asked when not given.
+#                     each; OpenCode and Antigravity need none). Asked when not given.
 # A machine that joins a hub gets the hub's own code from it, so both always run the same version.
 #
 # Settings (environment), all optional:
@@ -367,7 +367,7 @@ ask_no() {
   case "$answer" in y|Y|yes|Yes) return 0 ;; *) return 1 ;; esac
 }
 
-# Claude Code and Codex are driven through an ACP adapter of about 400 MB each; OpenCode, Gemini
+# Claude Code and Codex are driven through an ACP adapter of about 400 MB each; OpenCode
 # and Antigravity speak ACP themselves. Install only the ones wanted: given with --adapters, kept
 # from the last install, or asked, with the tools found on this machine as the default.
 choose_adapters() {
@@ -403,7 +403,7 @@ choose_adapters() {
   if [ "$NEXMESH_ADAPTERS" = none ]; then
     ok "No adapters: Claude Code and Codex will not be offered. Add one later: nexmesh adapters add claude"
   else
-    ok "Adapters: ${NEXMESH_ADAPTERS//,/, }. OpenCode, Gemini and Antigravity need none."
+    ok "Adapters: ${NEXMESH_ADAPTERS//,/, }. OpenCode and Antigravity need none."
   fi
 }
 
@@ -474,7 +474,7 @@ write_config() {
 agent_path() {
   # the service does not read your shell profile: give it the folders your agent CLIs are in
   local dirs="$HOME/.local/bin" tool dir
-  for tool in claude codex opencode gemini agy; do
+  for tool in claude codex opencode agy; do
     dir=$(dirname "$(command -v "$tool" 2>/dev/null || echo /nonexistent/x)")
     [ -d "$dir" ] && case ":$dirs:" in *":$dir:"*) ;; *) dirs="$dirs:$dir" ;; esac
   done
@@ -576,7 +576,7 @@ sys.exit(0 if any(n.get("url", "").rstrip("/") == url and n.get("status") == "on
 
 summary() {
   local tool found=() missing=()
-  for tool in claude codex opencode gemini agy; do
+  for tool in claude codex opencode agy; do
     if command -v "$tool" >/dev/null || [ -x "$HOME/.local/bin/$tool" ]; then found+=("$tool"); else missing+=("$tool"); fi
   done
   if [ "$ROLE" = agent ]; then
@@ -584,7 +584,7 @@ summary() {
     echo
     echo "  In NexMesh ($NEXMESH_HUB), choose ${B}$(hostname)${N} when you open a project."
     if [ ${#found[@]} -gt 0 ]; then echo "  Agents found here: ${found[*]}"
-    else echo "  ${Y}No agent CLI found here.${N} Install one (claude, codex, opencode, gemini, agy), then: nexmesh restart"; fi
+    else echo "  ${Y}No agent CLI found here.${N} Install one (claude, codex, opencode, agy), then: nexmesh restart"; fi
     echo
     echo "  Manage it with: nexmesh status | logs | update | doctor | uninstall"
     echo
@@ -600,7 +600,7 @@ summary() {
     echo "  Agents found: ${found[*]}"
     echo "  Claude Code, Codex and Antigravity can be signed in to from the page."
   else
-    echo "  ${Y}No agent CLI found.${N} Install at least one (claude, codex, opencode, gemini, agy),"
+    echo "  ${Y}No agent CLI found.${N} Install at least one (claude, codex, opencode, agy),"
     echo "  then run: nexmesh restart"
   fi
   echo
